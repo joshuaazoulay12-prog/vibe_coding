@@ -33,12 +33,12 @@ export function whereLost(chart, thingHouse, thing) {
   const tally = [0, 0, 0, 0]; for (const [, s] of witnesses) tally[elementOf(s)]++;
   const top = Math.max(...tally), leaders = tally.map((n, i) => (n === top ? i : -1)).filter((i) => i >= 0);
   // The greater number carries it; the signs inside that quarter say which way it leans (CA 204).
-  let direction = `No single direction leads: ${leaders.map((i) => QUARTER[i]).join(' and ')} have ${top} witnesses each of 8.`;
+  let direction = leaders.length === 4 ? 'No direction leads: the eight witnesses are split evenly between the four quarters.' : `No single direction leads: ${leaders.map((i) => QUARTER[i]).join(' and ')} have ${top} of the eight witnesses each.`;
   if (leaders.length === 1) { let x = 0, y = 0; for (const [, s] of witnesses) if (elementOf(s) === leaders[0]) { const r = (SIGN_BEARING[s] * Math.PI) / 180; x += Math.sin(r); y += Math.cos(r); } direction = `Toward the ${words(COMPASS[Math.round(norm360((Math.atan2(x, y) * 180) / Math.PI) / 22.5) % 16])}: ${top} of 8 witnesses are in ${ELEMENTS[leaders[0]]} signs.`; }
   const p = P[thing], edge = Math.min(p.degree, 30 - p.degree), out = [];
   out.push({ label: 'Direction', text: direction, refs: ['CA 203 to 204'] });
   out.push({ label: 'Kind of spot', text: `${PLACE[ELEMENTS[elementOf(p.sign)]][0].toUpperCase()}${PLACE[ELEMENTS[elementOf(p.sign)]].slice(1)} (${thing} is in ${SIGNS[p.sign]}, ${ELEMENTS[elementOf(p.sign)]}).`, refs: ['CA 203'] });
-  const host = p.dignity.house; if (host !== thing) out.push({ label: 'Among', text: `${thing} is in a sign of ${host}: ${AMONG[host]}.`, refs: [host === 'Venus' ? 'Frawley 106 to 107' : 'general knowledge'] });
+  const host = p.dignity.house; if (host !== thing) out.push({ label: 'Among', text: `${thing} is in a sign of ${host === 'Sun' || host === 'Moon' ? `the ${host}` : host}: ${AMONG[host]}.`, refs: [host === 'Venus' ? 'Frawley 106 to 107' : 'general knowledge'] });
   out.push({ label: 'Room', text: `${thing} is in house ${p.house}: ${ROOM[p.house]}.`, refs: ['CA 202', 'CA 324'] });
   out.push({ label: 'How far', text: { angular: 'Angular: at home or where you spend your time.', succedent: 'Succedent: not far, but not right at hand.', cadent: 'Cadent: further off, or hard to reach.' }[p.angularity], refs: ['CA 202, 324', 'Houlding 53'] });
   if (edge <= 1.5) out.push({ label: 'Between places', text: `${thing} is on the edge of a sign: look behind something, between two rooms or near a threshold.`, refs: ['CA 203'] });

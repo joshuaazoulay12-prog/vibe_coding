@@ -17,7 +17,7 @@ export function bodies(chart, lots = ['Fortune']) {
   return list;
 }
 const nameOf = (b) => b.label ?? glyphName(b.id);
-const mark = (b, x, y, size, halo) => (b.kind === 'lot' && b.id !== 'Fortune' ? s('text', { x, y: y + size * 0.3, 'text-anchor': 'middle', class: 'lot', 'font-size': size * 0.8 }, LOT_SHORT[b.id] ?? b.id.slice(0, 2)) : halo ? s('g', null, glyphAt(b.id, x, y, size, { class: 'halo' }), glyphAt(b.id, x, y, size)) : glyphAt(b.id, x, y, size));
+const mark = (b, x, y, size, halo) => (b.kind === 'lot' && b.id !== 'Fortune' ? s('text', { x, y: y + size * 0.3, 'text-anchor': 'middle', class: 'lot', 'font-size': size * 0.8 }, LOT_SHORT[b.id] ?? b.id.slice(0, 2)) : halo ? s('g', null, glyphAt(b.id, x, y, size, { class: 'glyph halo' }), glyphAt(b.id, x, y, size)) : glyphAt(b.id, x, y, size));
 
 function pickable(node, b, chart, pick) {
   if (!pick) return node;
@@ -67,9 +67,8 @@ function squareFigure(chart, size, { title, note, lots, pick, roles }) {
     }
   }
   if (!small) for (let n = 1; n <= 12; n++) { const [, b, c] = CELLS[n], tip = CELLS[n].find((p) => p[0] % 0.5 || p[1] % 0.5), mid = CELLS[n].reduce((a, p) => [a[0] + p[0] / 3, a[1] + p[1] / 3], [0, 0]), at = n % 3 === 1 ? [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2] : tip, away = Math.hypot(mid[0] - at[0], mid[1] - at[1]), k = 13 / size / away; svg.append(s('text', { x: (at[0] + (mid[0] - at[0]) * k * (n % 3 === 1 ? 1 : 1.7)) * size + (n === 10 || n === 4 ? -0.21 * size : 0), y: (at[1] + (mid[1] - at[1]) * k * (n % 3 === 1 ? 1 : 1.7)) * size + (n === 1 || n === 7 ? -0.21 * size : 0) + 4.5, 'text-anchor': 'middle', 'font-size': 13, class: 'number' }, n)); }
-  // The question in the middle, as Lilly printed it.
-  const pad = small ? 8 : 16; svg.append(s('foreignObject', { x: Q * size + pad / 2, y: Q * size + pad / 2, width: H * size - pad, height: H * size - pad }, h('div', { class: 'inscription' }, h('p', { class: 'asked' }, title || ''), note ? h('p', { class: 'moment' }, note) : null)));
-  return svg;
+  // The question in the middle, as Lilly printed it: ordinary text laid over the drawing.
+  return h('div', { class: 'figbox', style: { width: `${size}px` } }, svg, h('div', { class: 'inscription', style: { padding: `${small ? 4 : 9}px` } }, h('p', { class: 'asked' }, title || ''), note ? h('p', { class: 'moment' }, note) : null));
 }
 
 // ---- The round wheel --------------------------------------------------------------------------------
@@ -93,7 +92,9 @@ function wheelFigure(chart, size, { lots, pick, roles, pair }) {
   }
   // Aspect lines: solid for sextile and trine, dashed for square and opposition, heavy for the pair that answers.
   const web = s('g', { class: 'aspects' }); for (const a of chart.aspects) { if (OUTER.includes(a.a) || OUTER.includes(a.b)) continue; const p = pt(chart.planets[a.a].lon, R3), q = pt(chart.planets[a.b].lon, R3), main = pair && pair.includes(a.a) && pair.includes(a.b); web.append(s('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: `${['square', 'opposition'].includes(a.aspect) ? 'hard' : 'soft'}${a.applying ? ' applying' : ''}${main ? ' main' : ''}` }, s('title', null, `${a.a} ${a.aspect} ${a.b}, ${a.orb.toFixed(1)}\u00B0 ${a.applying ? 'applying' : 'separating'}`))); } svg.append(web);
-  const list = bodies(chart, lots), at = spread(list.map((b) => b.lon), ((g + 3) / (R1 - g * 0.8)) * (180 / Math.PI));
+  // Labels keep clear of the house lines; the pin still shows the true place.
+  const keep = ((g * 0.62 + 3) / (R1 - g - f)) * (180 / Math.PI), clear = (lon) => { for (let n = 1; n <= 12; n++) { const d = ((lon - chart.cusps[n] + 540) % 360) - 180; if (Math.abs(d) < keep) return chart.cusps[n] + (d < 0 ? -1 : 1) * (keep * 0.98 + Math.abs(d) * 0.02); } return lon; };
+  const list = bodies(chart, lots), at = spread(list.map((b) => clear(b.lon)), ((g + 3) / (R1 - g * 0.8)) * (180 / Math.PI));
   list.forEach((b, i) => {
     const [d, m] = degMin(b.lon), node = s('g', { class: `body ${b.kind}${roles?.[b.id] ? ' main' : ''}` }), p0 = pt(b.lon, R1), p1 = pt(b.lon, R1 - 5), p2 = pt(at[i], R1 - 10); node.append(s('title', null, `${nameOf(b)} ${formatPosition(b.lon)}${b.retro ? ', retrograde' : ''}`), s('polyline', { points: [p0, p1, p2].map((p) => p.map((v) => v.toFixed(1)).join()).join(' '), class: 'pin' }));
     let r = R1 - 10 - g / 2; let [x, y] = pt(at[i], r); node.append(s('circle', { cx: x, cy: y, r: g * 0.62, class: 'hit' }), mark(b, x, y, g, true)); r -= g / 2 + f * 0.62; [x, y] = pt(at[i], r); node.append(s('text', { x, y: y + f * 0.35, 'text-anchor': 'middle', 'font-size': f }, `${d}\u00B0`));
@@ -106,8 +107,8 @@ function wheelFigure(chart, size, { lots, pick, roles, pair }) {
 }
 
 /** The largest type at which the question still fits its square. */
-function fitInscription(svg) {
-  const box = svg.querySelector('.inscription'), text = box?.firstChild; if (!text) return;
+function fitInscription(host) {
+  const box = host.querySelector('.inscription'), text = box?.firstChild; if (!text) return;
   for (let size = Math.min(34, box.clientWidth / 7.5); size >= 13; size -= 1) { text.style.fontSize = `${size}px`; if (box.scrollHeight <= box.clientHeight && text.scrollWidth <= text.clientWidth) break; }
 }
 
@@ -119,7 +120,7 @@ export function mountFigure(host, chart, options = {}) {
   let current = chart, opts = { shape: 'square', lots: ['Fortune'], max: 620, ...options }, last = 0;
   const draw = () => {
     const width = Math.floor(Math.min(host.clientWidth, opts.max)); if (width < 200 || !current) return; last = width;
-    const svg = (opts.shape === 'wheel' ? wheelFigure : squareFigure)(current, width, opts); svg.setAttribute('role', opts.pick ? 'group' : 'img'); svg.setAttribute('aria-label', opts.label ?? `Chart with ${formatPosition(current.asc)} rising`); show(host, svg); fitInscription(svg);
+    const drawn = (opts.shape === 'wheel' ? wheelFigure : squareFigure)(current, width, opts), svg = drawn.matches('svg') ? drawn : drawn.querySelector('svg'); svg.setAttribute('role', opts.pick ? 'group' : 'img'); svg.setAttribute('aria-label', opts.label ?? `Chart with ${formatPosition(current.asc)} rising`); show(host, drawn); fitInscription(host);
   };
   const watch = new ResizeObserver(() => { if (Math.abs(Math.min(host.clientWidth, opts.max) - last) >= 1) draw(); }); watch.observe(host); draw();
   return { update(next, more) { current = next ?? current; opts = { ...opts, ...more }; draw(); }, stop: () => watch.disconnect() };

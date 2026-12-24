@@ -1,10 +1,12 @@
 // Adding a book: text is taken from the file page by page. Pages that are only pictures of text
 // are read by Claude, a few at a time. Then the book is cut into parts and saved with the others.
 import { splitPages, tidy } from './library.js';
+import { STOPS } from './reader.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/legacy/build/';
 const SCANNED = 40; // fewer letters than this on a page means it is a picture, or blank
 
+const stopped = () => Object.assign(new Error('Stopped'), { code: 'cancelled' });
 export async function openPdf(data, base = PDFJS) {
   const lib = await import(`${base}pdf.min.mjs`); lib.GlobalWorkerOptions.workerSrc = `${base}pdf.worker.min.mjs`;
   try { return await lib.getDocument({ data, isEvalSupported: false }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'This PDF is locked with a password. Save an unlocked copy and add that.' : `This PDF could not be opened (${e?.message ?? 'unknown reason'}).`); }
@@ -15,7 +17,7 @@ const pageText = (content) => { let t = ''; for (const i of content.items) { t +
 export async function readPdf(pdf, { onProgress, signal } = {}) {
   const pages = [], scanned = [];
   for (let n = 1; n <= pdf.numPages; n++) {
-    if (signal?.aborted) throw Object.assign(new Error('Stopped'), { code: 'aborted' });
+    if (signal?.aborted) throw stopped();
     const page = await pdf.getPage(n), t = pageText(await page.getTextContent()); pages.push({ n, t }); if (t.replace(/\s/g, '').length < SCANNED) scanned.push(n); page.cleanup(); onProgress?.(n, pdf.numPages);
   }
   const info = (await pdf.getMetadata().catch(() => null))?.info ?? {};
@@ -46,9 +48,9 @@ export function splitScan(text, batch) {
 export async function readScans({ ask, pdf, pages, scanned, onProgress, signal, image = pageImage, size = 3 }) {
   const byNumber = new Map(pages.map((p) => [p.n, p])), left = scanned.filter((n) => !byNumber.get(n).read); let failed = 0;
   for (let i = 0; i < left.length; i += size) {
-    if (signal?.aborted) throw Object.assign(new Error('Stopped'), { code: 'aborted' });
+    if (signal?.aborted) throw stopped();
     const batch = left.slice(i, i + size), images = []; for (const n of batch) images.push(await image(pdf, n));
-    try { const r = await ask(scanPrompt(batch), { images, signal, cache: false, modelTier: 'default' }), found = splitScan(r.text, batch); for (const n of batch) if (found.has(n)) { byNumber.get(n).t = found.get(n); byNumber.get(n).read = true; } else failed++; } catch (e) { if (['aborted', 'rate_limited', 'not_granted', 'unavailable'].includes(e?.code) || signal?.aborted) throw e; failed += batch.length; }
+    try { const r = await ask(scanPrompt(batch), { images, signal, cache: false, modelTier: 'default' }), found = splitScan(r.text, batch); for (const n of batch) if (found.has(n)) { byNumber.get(n).t = found.get(n); byNumber.get(n).read = true; } else failed++; } catch (e) { if (signal?.aborted || STOPS.has(e?.code)) throw e; failed += batch.length; }
     onProgress?.(Math.min(i + size, left.length), left.length);
   }
   return { failed };

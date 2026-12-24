@@ -89,12 +89,12 @@ input[type=file]{max-width:100%;font-size:16px}input[type=file]::file-selector-b
 .lede{font-size:20px;line-height:1.45;max-width:64ch}
 .prose{max-width:68ch}.prose p+p{margin-top:.7em}
 .fields{display:grid;gap:26px 40px;align-items:start}@media(min-width:760px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.scroll{overflow-x:auto;overscroll-behavior-x:contain}
+.scroll{margin-top:18px;overflow-x:auto;overscroll-behavior-x:contain}
 table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.35;font-variant-numeric:lining-nums tabular-nums}
 th{text-align:start;font-weight:700;vertical-align:bottom}th,td{padding:9px 14px 9px 0;border-bottom:1px solid var(--line)}td{vertical-align:top}
 .num{text-align:end;white-space:nowrap}.nowrap{white-space:nowrap}
 td .glyph,th .glyph{margin-inline-end:4px}
-@media(max-width:600px){table{font-size:15px}.scroll .name{position:sticky;inset-inline-start:0;background:var(--paper);max-width:38vw}
+@media(max-width:600px){table{font-size:15px}.scroll table:not(.stack) .name{position:sticky;inset-inline-start:0;background:var(--paper);max-width:38vw}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.6em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.2em;margin-inline-start:-7.6em;font-weight:700}.stack td:empty{display:none}}
 details>summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;gap:9px;list-style:none}
 details>summary::-webkit-details-marker{display:none}

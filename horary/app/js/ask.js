@@ -8,7 +8,7 @@ import { formatPosition } from './chart.js';
 import { parseReply, imagePrompt, placePrompt } from './reader.js';
 
 const FIELDS = ['question', 'topic', 'subject', 'date', 'hour', 'minute', 'place', 'coords', 'me', 'them', 'sides', 'house', 'background', 'limit', 'houses', 'zonemode', 'offset'], CHOICES = ['when', 'half', 'where', 'depth'], CHECKS = ['web', 'julian'];
-const TZ = 'https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js', MAX_PICTURES = 6;
+const TZ = 'https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js';
 const chosen = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value, jdNow = () => Date.now() / 86400000 + 2440587.5;
 const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][n % 10 > 3 || (n > 10 && n < 14) ? 0 : n % 10]}`;
 
@@ -24,6 +24,7 @@ export async function preparePicture(file) {
 }
 
 export function mountAsk({ platform, desk, places, say, explain, go, castChart, hourColour }) {
+  let limits = { claude: false, images: 0, webSearch: false }; platform.limits().then((l) => { limits = l; });
   let spot = null, guessed = null, touched = false, named = false, pictures = [], figure = null, busy = false, visible = false, ready = null, sky = null, looking = 0;
 
   for (const group of new Set(TOPICS.map((t) => t.group))) $('topic').append(h('optgroup', { label: group }, TOPICS.filter((t) => t.group === group).map((t) => h('option', { value: t.id }, t.label))));
@@ -74,7 +75,7 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
   async function lookUp() {
     const text = $('place').value.trim(), mine = ++looking; if (text.length < 2) { closeList(); return; }
     let all; try { $('wherehint').textContent = 'Searching\u2026'; all = await places(); } catch (e) { $('wherehint').textContent = `The place list did not load. Use exact coordinates. (${explain(e)})`; return; }
-    if (mine !== looking) return; found = all.search(text); const limits = await platform.limits(); if (mine !== looking) return;
+    if (mine !== looking) return; found = all.search(text);
     show(list, found.map((p, i) => h('li', { id: `place-${i}`, role: 'option', 'aria-selected': 'false', on: { mousedown: (e) => { e.preventDefault(); choose(p); } } }, p.label)), limits.webSearch ? h('li', { id: `place-${found.length}`, role: 'option', 'aria-selected': 'false', on: { mousedown: (e) => { e.preventDefault(); webPlace(text); } } }, `Find \u201C${text}\u201D on the web, for a street address`) : null);
     const any = list.children.length > 0; list.hidden = !any; $('place').setAttribute('aria-expanded', String(any)); $('wherehint').textContent = found.length ? 'Choose the right one from the list.' : `No town or city by that name. ${limits.webSearch ? 'Search the web for it, or u' : 'U'}se exact coordinates.`;
   }
@@ -108,11 +109,11 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
   // ---- Pictures ----
   const picture = (x) => h('li', null, h('img', { src: x.url, alt: x.name }), h('button', { type: 'button', class: 'plain', on: { click: () => { URL.revokeObjectURL(x.url); pictures = pictures.filter((p) => p !== x); shots(); } } }, 'Remove'), h('button', { type: 'button', class: 'plain', on: { click: () => readChart(x) } }, 'Take date and place from it'));
   function shots() { show($('shots'), pictures.map(picture)); $('pictures').value = ''; }
-  async function addPictures(files) { $('shotnote').textContent = ''; for (const f of files) { if (pictures.length >= MAX_PICTURES) { $('shotnote').textContent = `Up to ${MAX_PICTURES} pictures for each chart.`; break; } try { const p = await preparePicture(f); pictures.push({ ...p, url: URL.createObjectURL(p.blob) }); } catch (e) { $('shotnote').textContent = e.message; } } shots(); }
+  async function addPictures(files) { $('shotnote').textContent = ''; for (const f of files) { if (pictures.length >= (limits.images || 5)) { $('shotnote').textContent = `Up to ${limits.images || 5} pictures for each chart. You can show Claude more of them later, on the chart\u2019s own page.`; break; } try { const p = await preparePicture(f); pictures.push({ ...p, url: URL.createObjectURL(p.blob) }); } catch (e) { $('shotnote').textContent = e.message; } } shots(); }
   $('pictures').addEventListener('change', () => addPictures([...$('pictures').files]));
   for (const [event, over] of [['dragover', true], ['dragleave', false], ['drop', false]]) $('drop').addEventListener(event, (e) => { e.preventDefault(); $('drop').classList.toggle('over', over); if (event === 'drop') addPictures([...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))); });
   async function readChart(x) {
-    $('shotnote').textContent = 'Claude is reading the picture\u2026'; if (!(await platform.limits()).images) { $('shotnote').textContent = 'Claude cannot look at pictures in this view.'; return; }
+    $('shotnote').textContent = 'Claude is reading the picture\u2026'; limits = await platform.limits(); if (!limits.images) { $('shotnote').textContent = 'Claude cannot look at pictures in this view.'; return; }
     try {
       const v = parseReply((await platform.ask(imagePrompt, { images: [x.blob], cache: false })).text) ?? {}, got = [], d = /^(\d{4})-(\d\d)-(\d\d)$/.test(v.date ?? ''), t = String(v.time ?? '').match(/^(\d{1,2}):(\d\d)/);
       if (d || t) { if (!$('when-set').checked) $('when-set').click(); if (d) { $('date').value = v.date; got.push('date'); } if (t) { const hr = +t[1]; $('hour').value = String(hr % 12 || 12); $('minute').value = t[2]; $(hr < 12 ? 'half-am' : 'half-pm').checked = true; got.push('time'); } }
@@ -132,7 +133,7 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
       const ctx = { subject: Number($('subject').value), ...(topic.lover ? { me: $('me').value || undefined, them: $('them').value || undefined } : {}), ...(topic.mode === 'contest' && !topic.court ? { sides: $('sides').value } : {}), ...(topic.choose ? { house: Number($('house').value) } : {}), ...(limit ? { limitDays: Math.round(limit * 10) / 10 } : {}), ...($('houses').value ? { houseSystem: $('houses').value } : {}) }, depth = chosen('depth'), web = $('web').checked;
       await new Promise((r) => setTimeout(r, 30));
       const { record, saving } = await d.cast({ question, background: $('background').value.trim(), topic: topic.id, ctx, moment: { jd: m.jd, lat: m.lat, lon: m.lon }, clock: m.clock, whenText: m.whenText, offset: m.offset, place: spot.label, depth, web, images: pictures.map(({ blob, name }) => ({ blob, name })) });
-      saving.then(() => { if (d.state.trouble) say(`This chart was not saved. ${explain(d.state.trouble)}`); const lost = d.find(record.id)?.picturesLost; if (lost) say('The pictures are used for this reading but could not be saved with the chart.'); });
+      saving.then((trouble) => { if (trouble) { say(`This chart was not saved. ${explain(trouble)}`); return; } const lost = d.find(record.id)?.picturesLost; if (lost) say('The pictures are used for this reading but could not be saved with the chart.'); });
       d.prefer({ place: spot, depth, houses: $('houses').value }); go(`chart-${record.id}`); if (depth !== 'rules' && platform.hosted) d.read(record.id, { mode: depth, web });
       reset();
     } catch (err) { stop(err.message ?? explain(err), err.field); } finally { busy = false; $('cast').disabled = false; $('cast').textContent = 'Cast the chart'; }

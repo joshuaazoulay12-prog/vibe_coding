@@ -27,7 +27,8 @@
 .figure .aspects .hard{stroke-dasharray:5 4}.figure .aspects .applying{opacity:.85}
 .figure .aspects .main{stroke-width:3.2;opacity:1}
 .figure .star .glyph{fill:currentColor;stroke-width:1}
-.inscription{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:.4em;text-align:center;color:var(--band);overflow:hidden}
+.figbox{position:relative;margin-inline:auto;max-width:100%}
+.inscription{position:absolute;inset:25%;margin:2px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:.4em;text-align:center;color:var(--band);overflow:hidden}
 .inscription p{margin:0}
 .inscription .asked{font:400 17px/1.12 var(--title);overflow-wrap:break-word;min-height:0;overflow:hidden}
 .inscription .moment{font-size:13px;line-height:1.3}

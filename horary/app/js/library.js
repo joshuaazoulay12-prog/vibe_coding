@@ -22,7 +22,9 @@ export function splitPages(pages) {
   return parts;
 }
 
-export const citeLabel = (book, page) => `${book.short} p.\u00A0${page.p ?? page.n}${page.p || book.pageStyle === 'pdf' ? '' : ' (file page)'}`;
+/** A page's name: its printed number, or its place in the file where no number is printed. */
+export const pageName = (book, page) => (page.p ? String(page.p) : book.pageStyle === 'pdf' ? String(page.n) : `file ${page.n}`);
+export const citeLabel = (book, page) => `${book.short} ${page.p || book.pageStyle === 'pdf' ? `p.\u00A0${page.p ?? page.n}` : `file p.\u00A0${page.n}`}`;
 
 // ---- Finding a quote in the text ----------------------------------------------------------------
 const letterOrDigit = /[\p{L}\p{N}]/u;
@@ -58,6 +60,7 @@ function distance(a, b, max) { // edit distance, giving up beyond max
 /**
  * Finds a quote and returns the book's own words, or null when the book does not say it.
  * Small slips (a scan error silently corrected) are allowed, but the text shown is always the page's.
+ * `page` is the number Claude was shown: the printed one, or { file: n } for a page without one.
  */
 export function locate(index, quote, page) {
   const pieces = String(quote ?? '').split(/\s*(?:\u2026|\.{3,}|\[\.*\])\s*/).map((s) => squash(s)).filter((s) => s.length >= 12);
@@ -73,8 +76,8 @@ export function locate(index, quote, page) {
   return { page: index.pages[k], text: texts.join(' \u2026 ').replace(/\s+/g, ' ').trim(), exact };
 }
 function nearestHit(index, q, page, from) {
-  const { flat, where, pages } = index; let best = -1, gap = Infinity;
-  for (let i = flat.indexOf(q, from); i >= 0; i = flat.indexOf(q, i + 1)) { const p = pages[Math.floor(where[i] / 1048576)], d = page === undefined ? 0 : Math.min(Math.abs(p.n - page), Math.abs((p.p ?? 1e6) - page)); if (d < gap) { gap = d; best = i; } if (d === 0) break; }
+  const { flat, where, pages } = index, far = (p) => (page === undefined ? 0 : page.file ? Math.abs(p.n - page.file) : Math.abs((p.p ?? p.n) - page) + (p.p ? 0 : 0.5)); let best = -1, gap = Infinity;
+  for (let i = flat.indexOf(q, from); i >= 0; i = flat.indexOf(q, i + 1)) { const d = far(pages[Math.floor(where[i] / 1048576)]); if (d < gap) { gap = d; best = i; } if (d === 0) break; }
   return best;
 }
 function fuzzy(index, q, page) {
@@ -105,7 +108,7 @@ export function relevantPages(library, { refs = [], query = '', limit = 200000 }
   const q = [...new Set(wordsOf(query))], seen = new Map(q.map((w) => [w, 0])), sets = all.map(({ page }) => new Set(wordsOf(page.t)));
   for (const s of sets) for (const w of q) if (s.has(w)) seen.set(w, seen.get(w) + 1);
   const scored = all.map((x, i) => {
-    const num = x.page.p ?? x.page.n, cited = (wanted.get(x.book.short) ?? []).some(([a, b]) => num >= a && num <= b);
+    const num = x.page.p ?? (x.book.pageStyle === 'pdf' ? x.page.n : 0), cited = (wanted.get(x.book.short) ?? []).some(([a, b]) => num >= a && num <= b);
     let s = cited ? 100 : 0; for (const w of q) if (sets[i].has(w)) s += Math.log(all.length / (1 + seen.get(w)));
     return { ...x, i, s };
   }).sort((a, b) => b.s - a.s);

@@ -29,7 +29,7 @@ $('note').querySelector('button').addEventListener('click', () => { $('note').hi
 /** Storage may take a while to answer, so calls made before then wait for it. */
 function patientStore(opening) {
   const via = (name) => async (...a) => (await opening)[name](...a);
-  return { list: via('list'), get: via('get'), set: via('set'), remove: via('remove'), watch(...a) { let stop = null, over = false; opening.then((s) => { if (!over) stop = s.watch(...a); }); return () => { over = true; stop?.(); }; } };
+  return { list: via('list'), get: via('get'), set: via('set'), change: via('change'), remove: via('remove'), watch(...a) { let stop = null, over = false; opening.then((s) => { if (!over) stop = s.watch(...a); }); return () => { over = true; stop?.(); }; } };
 }
 
 const bar = $('loading'), storing = openStore(platform);

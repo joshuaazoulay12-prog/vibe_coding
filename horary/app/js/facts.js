@@ -47,7 +47,7 @@ export function factSheet(result, info, { testimonies = true } = {}) {
   line(); line('FIXED STARS');
   line(c.stars.length ? c.stars.map((s) => `${s.point} with ${s.label} (${s.orb.toFixed(1)} degrees; nature ${s.nature})`).join('; ') : 'none in orb');
   line(); line('CAUTIONS BEFORE JUDGEMENT'); line(result.cautions.length ? result.cautions.map((x) => `${x.text} [${x.refs.join('; ')}]`).join('\n') : 'none');
-  line(); line('TIME: spans of degrees that could be read as time'); for (const t of result.timings) line(`${t.text}: ${t.amount.toFixed(1)} units, ${t.lilly.join(' or ')} by Lilly's scale, ${t.houlding.join(' or ')} by Houlding's${t.jd ? `; really exact ${when(t.jd)}` : ''}`);
+  line(); line('TIME: spans of degrees that could be read as time'); for (const t of result.timings) line(`${t.text}: ${t.amount.toFixed(1)} units, ${t.lilly.join(' or ')} by Lilly's scale, ${t.houlding.join(' or ')} by Houlding's${t.exact ? `; it is exact in the sky ${when(t.exact)}` : ''}`);
   if (testimonies) { line(); line(`WHAT THE APP'S RULES FOUND (total ${sg(result.score)}; positive favours yes)`); for (const t of result.testimonies) line(`${sg(t.points)} ${t.text} [${t.refs.join('; ')}]`); }
   return L.join('\n');
 }

@@ -2,7 +2,7 @@
 # Compiles the unmodified Swiss Ephemeris 3 source to WebAssembly.
 # Usage: ephemeris/build.sh /path/to/swisseph3
 # Needs the Zig compiler as a Python module: pip install ziglang==0.17.1
-# The library's ephemeris for 1200 to 2400 CE and its star catalogue are compiled in, so the
+# The library's ephemeris for 1200 to 2399 CE and its star catalogue are compiled in, so the
 # app needs no data files and no network to calculate.
 set -eu
 SE=${1:?give the folder that holds the Swiss Ephemeris 3 source}

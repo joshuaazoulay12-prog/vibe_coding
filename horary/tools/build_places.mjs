@@ -38,7 +38,7 @@ const rows = [];
 for (const c of cities) {
   const lat = Number(c.lat), lon = Number(c.lng);
   const zone = find(lat, lon)[0];
-  if (!zone) continue;
+  if (!zone || /https?:|DUPLICATE OF/.test(c.name)) continue; // one entry in the source is a note, not a place
   const region = `${c.country}|${admin.get(`${c.country}.${c.admin1}`) ?? ''}`;
   rows.push([populationOf(c, lat, lon), [c.name.replace(/[\t\n]/g, ' '), intern(regions, regionIndex, region), lat.toFixed(4), lon.toFixed(4), intern(zones, zoneIndex, zone)].join('\t')]);
 }

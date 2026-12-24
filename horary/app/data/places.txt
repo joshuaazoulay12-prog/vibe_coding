@@ -169555,7 +169555,6 @@ East Norriton	3615	40.1504	-75.3364	98
 Kennedy Township	3615	40.4776	-80.1031	98
 West Caldwell	3613	40.8485	-74.2969	98
 Ellsworth Air Force Base	3622	44.1439	-103.0751	268
-Redford DUPLICATE OF https://www.geonames.org/5006917/redford.html	3620	42.3948	-83.2955	263
 Estates of Fort Lauderdale (historical)	3597	26.0522	-80.1794	98
 Fort Novosel	3593	31.3428	-85.7154	254
 Pope Air Force Base (historical)	3612	35.1713	-79.0104	98

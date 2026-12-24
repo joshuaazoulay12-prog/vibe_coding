@@ -1,5 +1,5 @@
 // Loads Swiss Ephemeris 3 (WebAssembly) and exposes the few calls the app needs.
-// Works unchanged in the browser and in Node. The planetary data for 1200 to 2400 CE and
+// Works unchanged in the browser and in Node. The planetary data for 1200 to 2399 CE and
 // the fixed-star catalogue are compiled into the module, so no network is ever needed.
 
 export const BODY = {
@@ -56,7 +56,7 @@ export async function loadEphemeris(wasmBytes) {
   const requireSwiss = (flags, what) => {
     if (flags < 0) throw new Error(`Swiss Ephemeris: ${what}: ${outS()}`);
     if (flags & MOSHIER || !(flags & FLAG.SWIEPH)) {
-      throw new Error(`Swiss Ephemeris data does not cover this date (${what}). Supported years: 1200 to 2400.`);
+      throw new Error(`Swiss Ephemeris data does not cover this date (${what}). Supported years: 1200 to 2399.`);
     }
   };
 
