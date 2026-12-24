@@ -1,0 +1,155 @@
+// The Ask screen: the question, the moment, the place, and the sky as it stands.
+import { $, h, show } from './dom.js';
+import { mountFigure } from './figure.js';
+import { formatCoordinate, formatOffset, formatWhen, jdToMs, offsetAt, parseCoordinates, toJulianDay } from './time.js';
+import { guessSubject, guessTopic, SIDES, SUBJECTS, topicById, TOPICS } from './topics.js';
+import { HOUSE_MEANING } from './tables.js';
+import { formatPosition } from './chart.js';
+import { parseReply, imagePrompt, placePrompt } from './reader.js';
+
+const FIELDS = ['question', 'topic', 'subject', 'date', 'hour', 'minute', 'place', 'coords', 'me', 'them', 'sides', 'house', 'background', 'limit', 'houses', 'zonemode', 'offset'], CHOICES = ['when', 'half', 'where', 'depth'], CHECKS = ['web', 'julian'];
+const TZ = 'https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js', MAX_PICTURES = 6;
+const chosen = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value, jdNow = () => Date.now() / 86400000 + 2440587.5;
+const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][n % 10 > 3 || (n > 10 && n < 14) ? 0 : n % 10]}`;
+
+/** The time zone at a point, from the zone borders; falls back to the nearest town's zone. */
+let borders; const zoneBorders = () => (borders ??= new Promise((ok) => { const tag = h('script', { src: TZ, on: { load: () => ok(window.tzlookup ?? null), error: () => ok(null) } }); document.head.append(tag); }));
+
+/** Shrinks a picture to what Claude can use and turns it into a common format. */
+export async function preparePicture(file) {
+  let bitmap; try { bitmap = await createImageBitmap(file); } catch { throw new Error(`${file.name} cannot be opened here. Save it as JPEG or PNG and try again.`); }
+  const k = Math.min(1, 1568 / Math.max(bitmap.width, bitmap.height)), canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(bitmap.width * k)); canvas.height = Math.max(1, Math.round(bitmap.height * k));
+  const ink = canvas.getContext('2d'); ink.fillStyle = '#fff'; ink.fillRect(0, 0, canvas.width, canvas.height); ink.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close?.();
+  return { name: file.name, blob: await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.9)) };
+}
+
+export function mountAsk({ platform, desk, places, say, explain, go, castChart, hourColour }) {
+  let spot = null, guessed = null, touched = false, named = false, pictures = [], figure = null, busy = false, visible = false, ready = null, sky = null, looking = 0;
+
+  for (const group of new Set(TOPICS.map((t) => t.group))) $('topic').append(h('optgroup', { label: group }, TOPICS.filter((t) => t.group === group).map((t) => h('option', { value: t.id }, t.label))));
+  $('topic').prepend(h('option', { value: '' }, 'Type your question first')); $('topic').value = '';
+  for (const x of SUBJECTS) $('subject').append(h('option', { value: x.house }, x.label));
+  for (const x of SIDES) $('sides').append(h('option', { value: x.id }, x.label));
+  for (let n = 1; n <= 12; n++) $('house').append(h('option', { value: n, selected: n === 7 }, `${ordinal(n)}: ${HOUSE_MEANING[n]}`));
+
+  // ---- Kind of question ----
+  function fitTopic() { const t = topicById($('topic').value); for (const box of $('more').querySelectorAll('[data-for]')) { const w = box.dataset.for; box.hidden = !(w === 'lover' ? t?.lover : w === 'contest' ? t?.mode === 'contest' && !t.court : t?.choose); } }
+  $('question').addEventListener('input', () => { if (!touched) { const text = $('question').value; $('topic').value = text.trim().length > 5 ? guessTopic(text) : ''; fitTopic(); } if (!named) $('subject').value = String(guessSubject($('question').value, $('topic').value)); drawSky(); });
+  $('subject').addEventListener('change', () => { named = true; });
+  $('topic').addEventListener('change', () => { touched = $('topic').value !== ''; if (!named) $('subject').value = String(guessSubject($('question').value, $('topic').value)); fitTopic(); });
+
+  // ---- The moment ----
+  const pad = (n) => String(n).padStart(2, '0'), exact = () => chosen('where') === 'exact', here = () => spot ?? guessed;
+  function typedTime() {
+    const [year, month, day] = $('date').value.split('-').map(Number), hour = Number($('hour').value), minute = Number($('minute').value || 0), clean = (id) => /^\d{1,2}$/.test($(id).value.trim());
+    if (!year) throw new Error('Choose the date you asked it.'); if (!clean('hour') || hour < 1 || hour > 12) throw new Error('Type the hour from 1 to 12, then choose AM or PM.'); if ($('minute').value.trim() && (!clean('minute') || minute > 59)) throw new Error('Type the minutes from 0 to 59.');
+    return { year, month, day, hour: (hour % 12) + (chosen('half') === 'PM' ? 12 : 0), minute, second: 0 };
+  }
+  function typedOffset() { const m = $('offset').value.trim().replace('\u2212', '-').match(/^(?:UTC|GMT)?\s*([+-]?)(\d{1,2})(?::?([0-5]\d)|\.(\d+))?$/i); if (!m || +m[2] > 15) throw new Error('Type the offset from UTC in hours, for example -5 or +5:30.'); return (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + (m[3] ? +m[3] : m[4] ? Number(`0.${m[4]}`) * 60 : 0)); }
+  /** Everything about the moment and the place, or an error in plain words. */
+  function moment(eph, loose = false) {
+    const at = loose ? here() : spot; if (!at) throw new Error(exact() ? 'Type the coordinates, for example 45.5089, -73.5617.' : 'Choose the town or city where you asked it.');
+    if (chosen('when') === 'now') { const jd = jdNow(); return { jd, lat: at.lat, lon: at.lon, clock: at.zone, offset: offsetAt(at.zone, Date.now()), notes: [], whenText: formatWhen(jd, at.zone, { weekday: true }) }; }
+    const mode = $('zonemode').value, t = typedTime(), gregorian = !(mode !== 'zone' && $('julian').checked), r = toJulianDay(eph, t, { mode, zone: at.zone, offset: mode === 'offset' ? typedOffset() : 0, lon: at.lon, gregorian }), clock = mode === 'zone' ? at.zone : Math.round(r.offset * 60) / 60;
+    const typed = `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][t.month - 1]} ${t.day}, ${t.year}, ${$('hour').value}:${pad(t.minute)} ${chosen('half')}`;
+    return { jd: r.jd, lat: at.lat, lon: at.lon, clock, offset: r.offset, notes: r.notes, whenText: mode === 'zone' ? formatWhen(r.jd, at.zone, { weekday: true }) : `${typed}, ${mode === 'offset' ? formatOffset(r.offset) : mode === 'lmt' ? 'local mean time' : 'sundial time'}${gregorian ? '' : ', Julian calendar'}` };
+  }
+  function tick() {
+    const at = here(), now = chosen('when') === 'now'; let text = '';
+    if (now) text = `${formatWhen(jdNow(), at?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, { weekday: true, seconds: true })}. The chart takes the moment you press the button.`;
+    else if (ready) { try { const m = moment(ready.eph, true); text = [`${m.whenText}${typeof m.clock === 'string' ? `, ${formatOffset(m.offset)}` : ''}.`, ...m.notes].join(' '); } catch (e) { text = $('date').value && $('hour').value ? e.message : 'The clock time where you were, with AM or PM.'; } }
+    if ($('clock').textContent !== text) $('clock').textContent = text;
+  }
+  for (const id of ['when-now', 'when-set']) $(id).addEventListener('change', () => { const set = chosen('when') === 'set'; $('settime').hidden = !set; if (set && !$('date').value) { const d = new Date(); $('date').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; $('hour').value = String(d.getHours() % 12 || 12); $('minute').value = pad(d.getMinutes()); $(d.getHours() < 12 ? 'half-am' : 'half-pm').checked = true; } tick(); drawSky(); });
+  for (const id of ['date', 'hour', 'minute', 'half-am', 'half-pm', 'offset', 'julian']) $(id).addEventListener('input', () => { tick(); drawSky(); });
+  $('zonemode').addEventListener('change', () => { $('offset').hidden = $('zonemode').value !== 'offset'; $('oldstyle').hidden = $('zonemode').value === 'zone'; if ($('zonemode').value !== 'zone' && chosen('when') === 'now') { $('when-set').click(); } tick(); drawSky(); });
+
+  // ---- The place ----
+  const nearName = (at) => at.short ?? at.label.split(',')[0];
+  function describeSpot() { const at = spot; if (!at) return; const when = chosen('when') === 'now' ? Date.now() : (() => { try { return jdToMs(moment(ready?.eph).jd); } catch { return Date.now(); } })(); $('wherehint').textContent = `${at.how ? `${at.how}. ` : ''}${formatCoordinate(at.lat, 'N', 'S')} ${formatCoordinate(at.lon, 'E', 'W')}. Time zone ${at.zone.replaceAll('_', ' ')}, ${formatOffset(offsetAt(at.zone, when))}.${at.also ? ` ${at.also}` : ''}`; }
+  function choose(place) { spot = { lat: place.lat, lon: place.lon, zone: place.zone, label: place.label }; $('place').value = place.label; closeList(); describeSpot(); tick(); drawSky(); ready?.prefer({ place: spot }); }
+  const list = $('placelist'); let found = [], active = -1;
+  function closeList() { list.hidden = true; $('place').setAttribute('aria-expanded', 'false'); $('place').removeAttribute('aria-activedescendant'); active = -1; }
+  function mark(i) { active = i; [...list.children].forEach((li, k) => li.setAttribute('aria-selected', String(k === i))); if (i >= 0) { $('place').setAttribute('aria-activedescendant', `place-${i}`); list.children[i].scrollIntoView({ block: 'nearest' }); } }
+  async function lookUp() {
+    const text = $('place').value.trim(), mine = ++looking; if (text.length < 2) { closeList(); return; }
+    let all; try { $('wherehint').textContent = 'Searching\u2026'; all = await places(); } catch (e) { $('wherehint').textContent = `The place list did not load. Use exact coordinates. (${explain(e)})`; return; }
+    if (mine !== looking) return; found = all.search(text); const limits = await platform.limits(); if (mine !== looking) return;
+    show(list, found.map((p, i) => h('li', { id: `place-${i}`, role: 'option', 'aria-selected': 'false', on: { mousedown: (e) => { e.preventDefault(); choose(p); } } }, p.label)), limits.webSearch ? h('li', { id: `place-${found.length}`, role: 'option', 'aria-selected': 'false', on: { mousedown: (e) => { e.preventDefault(); webPlace(text); } } }, `Find \u201C${text}\u201D on the web, for a street address`) : null);
+    const any = list.children.length > 0; list.hidden = !any; $('place').setAttribute('aria-expanded', String(any)); $('wherehint').textContent = found.length ? 'Choose the right one from the list.' : `No town or city by that name. ${limits.webSearch ? 'Search the web for it, or u' : 'U'}se exact coordinates.`;
+  }
+  let typing; $('place').addEventListener('input', () => { spot = null; clearTimeout(typing); typing = setTimeout(lookUp, 140); });
+  $('place').addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!list.hidden) mark((active + (e.key === 'ArrowDown' ? 1 : list.children.length - 1) + (active < 0 && e.key === 'ArrowUp' ? 1 : 0)) % list.children.length); } else if (e.key === 'Enter' && !list.hidden) { e.preventDefault(); const i = Math.max(0, active); if (found[i]) choose(found[i]); else webPlace($('place').value.trim()); } else if (e.key === 'Escape') closeList(); });
+  $('place').addEventListener('blur', () => setTimeout(closeList, 120));
+  /** An address the town list cannot know. Claude searches the web; the person sees where the figures come from. */
+  async function webPlace(text) {
+    closeList(); $('wherehint').textContent = 'Claude is looking this address up on the web\u2026';
+    try { const r = await platform.ask(placePrompt(text), { webSearch: true, cache: false }), v = parseReply(r.text); if (!v?.found || !Number.isFinite(Number(v.latitude)) || Math.abs(v.latitude) > 90 || Math.abs(v.longitude) > 180) throw new Error('not found'); $('where-exact').click(); $('coords').value = `${Number(v.latitude)}, ${Number(v.longitude)}`; await readCoordinates(String(v.name || text).slice(0, 120), `Found on the web, please check: ${String(v.how ?? '').slice(0, 200)}`); } catch (e) { $('wherehint').textContent = e.message === 'not found' ? 'The web search did not find that address. Paste its coordinates from a map.' : explain(e); }
+  }
+  async function readCoordinates(label, note) {
+    const text = $('coords').value, p = parseCoordinates(text), mine = ++looking; spot = null; if (!p) { $('wherehint').textContent = text.trim() ? 'Not readable as coordinates yet. Try 45.5089, -73.5617, or paste a Google Maps link.' : 'Latitude, then longitude. North and east are positive. You can paste a Google Maps link.'; return; }
+    $('wherehint').textContent = 'Finding the time zone\u2026'; const [all, zoneOf] = await Promise.all([places().catch(() => null), Promise.race([zoneBorders(), new Promise((r) => setTimeout(() => r(null), 6000))])]); if (mine !== looking) return;
+    const near = all?.nearest(p.lat, p.lon); let zone = null; try { zone = zoneOf?.(p.lat, p.lon) ?? null; offsetAt(zone, Date.now()); } catch { zone = null; } zone ??= near?.zone; if (!zone) { $('wherehint').textContent = 'The time zone could not be found. Check your connection and try again.'; return; }
+    const by = near ? `${near.distanceKm < 1 ? 'in' : `${near.distanceKm.toFixed(near.distanceKm < 10 ? 1 : 0)} km from`} ${near.label}` : ''; spot = { ...p, zone, short: label?.split(',')[0] || (near && near.distanceKm < 25 ? near.label.split(',')[0] : `${formatCoordinate(p.lat, 'N', 'S')} ${formatCoordinate(p.lon, 'E', 'W')}`), label: label || (near ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}, ${by}` : `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`), how: by ? `${by[0].toUpperCase()}${by.slice(1)}` : '', also: [note, near && zone !== near.zone ? `The nearest town uses ${near.zone.replaceAll('_', ' ')}.` : ''].filter(Boolean).join(' ') };
+    describeSpot(); tick(); drawSky(); ready?.prefer({ place: spot, exact: text });
+  }
+  $('coords').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => readCoordinates(), 260); });
+  for (const id of ['where-town', 'where-exact']) $(id).addEventListener('change', () => { $('townbox').hidden = exact(); $('coords').hidden = !exact(); if (exact()) { if (spot && !$('coords').value) $('coords').value = `${spot.lat}, ${spot.lon}`; readCoordinates(); $('coords').focus(); } else { spot = null; $('wherehint').textContent = 'The place sets the houses, so choose the one where you asked.'; $('place').focus(); if ($('place').value) lookUp(); } });
+
+  // ---- The living figure ----
+  function drawSky() {
+    if (!ready || !visible) return; const at = here(); if (!at) return; let m; try { m = moment(ready.eph, true); } catch { m = { jd: jdNow(), lat: at.lat, lon: at.lon, clock: at.zone }; }
+    const key = `${Math.round(m.jd * 1440)}|${m.lat}|${m.lon}`; if (key !== sky?.key) { try { sky = { key, chart: castChart(ready.eph, m, {}) }; } catch { return; } hourColour(sky.chart); }
+    const options = { title: $('question').value.trim() || 'Your question goes here', note: `${formatWhen(m.jd, m.clock)}, ${nearName(at)}` }, c = sky.chart; if (figure) figure.update(c, options); else figure = mountFigure($('skyfigure'), c, { shape: 'square', ...options });
+    $('skyline').textContent = `${chosen('when') === 'now' ? 'The sky now' : 'The sky then'}${spot ? '' : ` over ${nearName(at)}, until you choose your place`}: ${formatPosition(c.asc)} rising.${c.hour ? ` The hour belongs to ${c.hour.ruler === 'Sun' || c.hour.ruler === 'Moon' ? `the ${c.hour.ruler}` : c.hour.ruler}, which gives this page its colour.` : ''}`;
+  }
+  setInterval(() => { if (visible && !document.hidden) { tick(); if (chosen('when') === 'now') { const key = `${Math.round(jdNow() * 1440)}`; if (!sky?.key.startsWith(key)) drawSky(); } } }, 1000);
+
+  // ---- Pictures ----
+  const picture = (x) => h('li', null, h('img', { src: x.url, alt: x.name }), h('button', { type: 'button', class: 'plain', on: { click: () => { URL.revokeObjectURL(x.url); pictures = pictures.filter((p) => p !== x); shots(); } } }, 'Remove'), h('button', { type: 'button', class: 'plain', on: { click: () => readChart(x) } }, 'Take date and place from it'));
+  function shots() { show($('shots'), pictures.map(picture)); $('pictures').value = ''; }
+  async function addPictures(files) { $('shotnote').textContent = ''; for (const f of files) { if (pictures.length >= MAX_PICTURES) { $('shotnote').textContent = `Up to ${MAX_PICTURES} pictures for each chart.`; break; } try { const p = await preparePicture(f); pictures.push({ ...p, url: URL.createObjectURL(p.blob) }); } catch (e) { $('shotnote').textContent = e.message; } } shots(); }
+  $('pictures').addEventListener('change', () => addPictures([...$('pictures').files]));
+  for (const [event, over] of [['dragover', true], ['dragleave', false], ['drop', false]]) $('drop').addEventListener(event, (e) => { e.preventDefault(); $('drop').classList.toggle('over', over); if (event === 'drop') addPictures([...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))); });
+  async function readChart(x) {
+    $('shotnote').textContent = 'Claude is reading the picture\u2026'; if (!(await platform.limits()).images) { $('shotnote').textContent = 'Claude cannot look at pictures in this view.'; return; }
+    try {
+      const v = parseReply((await platform.ask(imagePrompt, { images: [x.blob], cache: false })).text) ?? {}, got = [], d = /^(\d{4})-(\d\d)-(\d\d)$/.test(v.date ?? ''), t = String(v.time ?? '').match(/^(\d{1,2}):(\d\d)/);
+      if (d || t) { if (!$('when-set').checked) $('when-set').click(); if (d) { $('date').value = v.date; got.push('date'); } if (t) { const hr = +t[1]; $('hour').value = String(hr % 12 || 12); $('minute').value = t[2]; $(hr < 12 ? 'half-am' : 'half-pm').checked = true; got.push('time'); } }
+      const p = parseCoordinates(`${v.latitude ?? ''} ${v.longitude ?? ''}`); if (p) { $('where-exact').click(); $('coords').value = `${p.lat}, ${p.lon}`; await readCoordinates(v.place ? String(v.place).slice(0, 120) : ''); got.push('coordinates'); } else if (v.place) { if (exact()) $('where-town').click(); $('place').value = String(v.place).slice(0, 120); lookUp(); got.push('place'); }
+      if (v.question && !$('question').value.trim()) { $('question').value = String(v.question).slice(0, 500); $('question').dispatchEvent(new Event('input')); got.push('question'); }
+      $('shotnote').textContent = got.length ? `Filled in from the picture: ${got.join(', ')}.${v.zone ? ` It names the zone ${String(v.zone).slice(0, 40)}.` : ''} Check each one before you cast.` : `No date, time or place is written on it. ${String(v.seen ?? '').slice(0, 240)}`; tick(); drawSky();
+    } catch (e) { $('shotnote').textContent = explain(e); }
+  }
+
+  // ---- Casting ----
+  $('askform').addEventListener('submit', async (e) => {
+    e.preventDefault(); if (busy) return; const out = $('askproblem'), stop = (text, id) => { out.textContent = text; $(id)?.focus(); }; out.textContent = '';
+    const question = $('question').value.trim(), topic = topicById($('topic').value); if (!question) return stop('Type your question first.', 'question'); if (!topic) return stop('Choose the kind of question.', 'topic');
+    busy = true; $('cast').disabled = true; $('cast').textContent = 'Casting\u2026';
+    try {
+      const d = await desk, m = moment(d.eph), limit = $('limit').value ? (Date.parse(`${$('limit').value}T23:59:00Z`) - jdToMs(m.jd)) / 86400000 : null; if (limit !== null && limit <= 0) throw Object.assign(new Error('The deadline is before the question was asked.'), { field: 'limit' });
+      const ctx = { subject: Number($('subject').value), ...(topic.lover ? { me: $('me').value || undefined, them: $('them').value || undefined } : {}), ...(topic.mode === 'contest' && !topic.court ? { sides: $('sides').value } : {}), ...(topic.choose ? { house: Number($('house').value) } : {}), ...(limit ? { limitDays: Math.round(limit * 10) / 10 } : {}), ...($('houses').value ? { houseSystem: $('houses').value } : {}) }, depth = chosen('depth'), web = $('web').checked;
+      await new Promise((r) => setTimeout(r, 30));
+      const { record, saving } = await d.cast({ question, background: $('background').value.trim(), topic: topic.id, ctx, moment: { jd: m.jd, lat: m.lat, lon: m.lon }, clock: m.clock, whenText: m.whenText, offset: m.offset, place: spot.label, depth, web, images: pictures.map(({ blob, name }) => ({ blob, name })) });
+      saving.then(() => { if (d.state.trouble) say(`This chart was not saved. ${explain(d.state.trouble)}`); const lost = d.find(record.id)?.picturesLost; if (lost) say('The pictures are used for this reading but could not be saved with the chart.'); });
+      d.prefer({ place: spot, depth, houses: $('houses').value }); go(`chart-${record.id}`); if (depth !== 'rules' && platform.hosted) d.read(record.id, { mode: depth, web });
+      reset();
+    } catch (err) { stop(err.message ?? explain(err), err.field); } finally { busy = false; $('cast').disabled = false; $('cast').textContent = 'Cast the chart'; }
+  });
+  function reset() { for (const id of ['question', 'background', 'limit', 'me', 'them']) $(id).value = ''; $('topic').value = ''; $('subject').value = '1'; $('when-now').checked = true; $('settime').hidden = true; $('date').value = ''; $('web').checked = false; $('zonemode').value = 'zone'; $('offset').hidden = $('oldstyle').hidden = true; touched = named = false; for (const x of pictures) URL.revokeObjectURL(x.url); pictures = []; shots(); $('shotnote').textContent = ''; fitTopic(); }
+
+  function usual(prefs) { if (prefs?.depth && !visibleChoice) $(`depth-${prefs.depth}`)?.click(); if (prefs?.houses) $('houses').value = prefs.houses; if (prefs?.place && !spot && !$('place').value && !$('coords').value) { spot = prefs.place; if (prefs.exact && prefs.place.how !== undefined) { $('where-exact').checked = true; $('townbox').hidden = true; $('coords').hidden = false; $('coords').value = prefs.exact; } else $('place').value = spot.label; describeSpot(); tick(); drawSky(); } }
+  let visibleChoice = false; for (const id of ['depth-full', 'depth-quick', 'depth-rules']) $(id).addEventListener('input', () => { visibleChoice = true; });
+  function weigh(books) { if (!books.length) return; const n = books.reduce((s, b) => s + b.parts, 0), pages = books.reduce((s, b) => s + b.pageCount, 0); $('fullnote').textContent = `${pages.toLocaleString('en-US')} pages in ${n} requests, then the judgement. It uses a lot of your Claude plan and takes several minutes.`; }
+  desk.then((d) => { ready = d; d.on((what) => { if (what === 'prefs') usual(d.state.prefs); if (what === 'books') weigh(d.state.books); }); usual(d.state.prefs); weigh(d.state.books); tick(); drawSky(); }, () => {});
+  // Until a place is chosen, show the sky over the largest town in the device's time zone.
+  places().then((all) => { if (spot) return; const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; guessed = all.largestIn(zone) ?? all.search('London, United Kingdom')[0]; tick(); drawSky(); }, () => {});
+  fitTopic(); tick();
+
+  return {
+    enter() { visible = true; tick(); if (sky) hourColour(sky.chart); drawSky(); }, leave() { visible = false; },
+    state: () => ({ fields: Object.fromEntries(FIELDS.map((id) => [id, $(id).value])), choices: Object.fromEntries(CHOICES.map((n) => [n, chosen(n)])), checks: Object.fromEntries(CHECKS.map((id) => [id, $(id).checked])), touched, named, spot }),
+    restore(s) { if (!s?.fields?.question && !s?.fields?.background) return; for (const [id, v] of Object.entries(s.fields)) if ($(id)) $(id).value = v; for (const [n, v] of Object.entries(s.choices ?? {})) { const x = document.querySelector(`input[name="${n}"][value="${v}"]`); if (x) x.checked = true; } for (const [id, v] of Object.entries(s.checks ?? {})) $(id).checked = v; touched = !!s.touched; named = !!s.named; spot = s.spot ?? null; $('settime').hidden = chosen('when') !== 'set'; $('townbox').hidden = exact(); $('coords').hidden = !exact(); $('offset').hidden = $('zonemode').value !== 'offset'; $('oldstyle').hidden = $('zonemode').value === 'zone'; fitTopic(); describeSpot(); },
+  };
+}

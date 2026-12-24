@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Horary charts</title>
+<meta name="claude:search" content="A horary astrology app. You type a question, the time and the exact place; it casts the chart with Swiss Ephemeris, judges it by the rules of traditional astrologers, has Claude read the books on its shelf page by page, and gives an answer with a confidence from 0 to 100. It keeps every chart, records what really happened and learns from it. Square figure or round wheel; the page colour follows the planetary hour.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=IM+Fell+French+Canon&display=swap">
+<link rel="stylesheet" href="css/page.css">
+<link rel="stylesheet" href="css/figure.css">
+<link rel="stylesheet" href="css/chart.css">
+</head>
+<body data-hour="Saturn">
+<header class="band">
+  <div class="wrap mast">
+    <a class="name" href="#ask">Horary</a>
+    <nav aria-label="Main"><a href="#ask">Ask</a><a href="#charts">Charts</a><a href="#books">Books</a><a href="#method">Method</a></nav>
+  </div>
+  <div class="loading" id="loading" role="progressbar" aria-label="Loading the ephemeris" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+</header>
+
+<main>
+<div id="view-ask">
+  <div class="band"><div class="wrap two">
+    <form id="askform" novalidate>
+      <h1><label for="question" style="font:inherit">What do you want to know?</label></h1>
+      <textarea id="question" rows="2" maxlength="500" placeholder="Will I get the job I applied for?"></textarea>
+      <div class="pair">
+        <div class="field"><label for="topic">Kind of question</label><select id="topic"></select><p class="hint" id="topichint">Picked from your words as you type. Change it if it is wrong.</p></div>
+        <div class="field"><label for="subject">Who it is about</label><select id="subject"></select></div>
+      </div>
+      <fieldset class="field"><legend>When you asked it</legend>
+        <div class="choice"><label><input type="radio" name="when" id="when-now" value="now" checked><span>Right now</span></label><label><input type="radio" name="when" id="when-set" value="set"><span>Another time</span></label></div>
+        <div class="time" id="settime" hidden>
+          <div class="field date"><label for="date">Date</label><input type="date" id="date" min="1200-01-01" max="2399-12-31"></div>
+          <div class="field"><label for="hour">Hour</label><input id="hour" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="12"></div>
+          <div class="field"><label for="minute">Minute</label><input id="minute" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="00"></div>
+          <div class="choice" role="radiogroup" aria-label="AM or PM"><label><input type="radio" name="half" id="half-am" value="AM" checked><span>AM</span></label><label><input type="radio" name="half" id="half-pm" value="PM"><span>PM</span></label></div>
+        </div>
+        <p class="hint" id="clock"></p>
+      </fieldset>
+      <fieldset class="field"><legend>Where you were</legend>
+        <div class="choice"><label><input type="radio" name="where" id="where-town" value="town" checked><span>Town or city</span></label><label><input type="radio" name="where" id="where-exact" value="exact"><span>Exact coordinates</span></label></div>
+        <div class="combo" id="townbox"><input id="place" role="combobox" aria-expanded="false" aria-controls="placelist" aria-autocomplete="list" autocomplete="off" aria-label="Town or city" placeholder="Start typing a town or city"><ul id="placelist" role="listbox" aria-label="Places" hidden></ul></div>
+        <input id="coords" aria-label="Latitude and longitude" autocomplete="off" placeholder="45.5089, -73.5617 or 45°30′32″N 73°33′42″W" hidden>
+        <p class="hint" id="wherehint">The place sets the houses, so choose the one where you asked.</p>
+      </fieldset>
+      <div class="buttons"><button class="go" id="cast">Cast the chart</button></div>
+      <p class="problem" id="askproblem" role="alert"></p>
+    </form>
+    <div class="beside"><div id="skyfigure"></div><p id="skyline"></p></div>
+  </div></div>
+
+  <div class="paper wrap"><section>
+    <h2>Add more, if it matters</h2>
+    <div class="fields" id="more">
+      <div class="field" data-for="lover" hidden><label for="me">You are</label><select id="me"><option value="">Rather not say</option><option value="man">A man</option><option value="woman">A woman</option></select></div>
+      <div class="field" data-for="lover" hidden><label for="them">The other person is</label><select id="them"><option value="">Rather not say</option><option value="man">A man</option><option value="woman">A woman</option></select><p class="hint">The Sun and Venus stand for the man and the woman when they differ.</p></div>
+      <div class="field" data-for="contest" hidden><label for="sides">Who is against whom</label><select id="sides"></select></div>
+      <div class="field" data-for="other" hidden><label for="house">House of the matter</label><select id="house"></select></div>
+      <div class="field"><label for="background">What is going on</label><textarea id="background" rows="4" maxlength="2000" placeholder="Anything an astrologer would ask you before judging"></textarea><p class="hint">Saved with the chart and shown to Claude when it reads the books.</p></div>
+      <div class="field"><label for="limit">It only counts if it happens by</label><input type="date" id="limit"><p class="hint">Leave empty if there is no deadline.</p></div>
+      <div class="field"><label for="pictures">Pictures</label><div class="drop" id="drop"><input type="file" id="pictures" accept="image/*" multiple><p class="hint">A chart from another program, a letter, a photo of the room: Claude looks at them when it judges.</p><ul class="shots" id="shots"></ul><p class="hint" id="shotnote" role="status"></p></div></div>
+      <fieldset class="field"><legend>How to read the books</legend>
+        <label class="tick"><input type="radio" name="depth" id="depth-full" value="full" checked><span>Every page of every book<small id="fullnote">The most thorough. It uses a lot of your Claude plan.</small></span></label>
+        <label class="tick"><input type="radio" name="depth" id="depth-quick" value="quick"><span>Only the pages that fit the question<small>One request in place of many.</small></span></label>
+        <label class="tick"><input type="radio" name="depth" id="depth-rules" value="rules"><span>Rules only<small>Instant. You can start the reading later from the chart.</small></span></label>
+      </fieldset>
+      <div class="field"><span class="label">Web</span><label class="tick"><input type="checkbox" id="web"><span>Let Claude look up facts about this question on the web<small>Off unless you tick it. The calculations never need it.</small></span></label></div>
+      <div class="field"><label for="houses">House system</label><select id="houses"><option value="">Each astrologer’s own</option><option value="R">Regiomontanus for all</option><option value="P">Placidus for all</option><option value="W">Whole sign for all</option><option value="B">Alcabitius for all</option><option value="C">Campanus for all</option><option value="O">Porphyry for all</option><option value="K">Koch for all</option><option value="A">Equal for all</option></select></div>
+      <div class="field"><label for="zonemode">Clock used at that time</label><select id="zonemode"><option value="zone">The place’s own time zone</option><option value="offset">A fixed offset from UTC</option><option value="lmt">Local mean time, for old charts</option><option value="apparent">Sundial time, for old charts</option></select><input id="offset" aria-label="Offset from UTC in hours" placeholder="-5 or +5:30" hidden><label class="tick" id="oldstyle" hidden><input type="checkbox" id="julian"><span>The date is in the old Julian calendar</span></label></div>
+    </div>
+  </section></div>
+</div>
+
+<div id="view-chart" hidden></div>
+<div id="view-charts" hidden></div>
+<div id="view-books" hidden></div>
+<div id="view-method" hidden></div>
+</main>
+
+<footer class="wrap foot"><p>Positions by Swiss Ephemeris, copyright Astrodienst AG. Places by GeoNames. This is astrology: use your own judgement, and a professional’s for health, law and money.</p></footer>
+<div class="note" id="note" role="status" hidden><span></span><button class="plain" type="button">Close</button></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
