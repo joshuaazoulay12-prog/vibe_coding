@@ -44,13 +44,13 @@ export function splitScan(text, batch) {
   marks.forEach((m, i) => { const n = Number(m[1]); if (batch.includes(n)) out.set(n, tidy(String(text).slice(m.index + m[0].length, marks[i + 1]?.index)).replace(/^\[blank\]$/i, '')); });
   return out;
 }
-/** Reads picture pages with Claude. Pages that fail stay empty and are counted. */
+/** Reads picture pages with Claude. Pages that fail stay empty and are counted; three failed requests with nothing read end the run. */
 export async function readScans({ ask, pdf, pages, scanned, onProgress, signal, image = pageImage, size = 3 }) {
-  const byNumber = new Map(pages.map((p) => [p.n, p])), left = scanned.filter((n) => !byNumber.get(n).read); let failed = 0;
+  const byNumber = new Map(pages.map((p) => [p.n, p])), left = scanned.filter((n) => !byNumber.get(n).read); let failed = 0, read = 0, errors = 0;
   for (let i = 0; i < left.length; i += size) {
     if (signal?.aborted) throw stopped();
     const batch = left.slice(i, i + size), images = []; for (const n of batch) images.push(await image(pdf, n));
-    try { const r = await ask(scanPrompt(batch), { images, signal, cache: false, modelTier: 'default' }), found = splitScan(r.text, batch); for (const n of batch) if (found.has(n)) { byNumber.get(n).t = found.get(n); byNumber.get(n).read = true; } else failed++; } catch (e) { if (signal?.aborted || STOPS.has(e?.code)) throw e; failed += batch.length; }
+    try { const r = await ask(scanPrompt(batch), { images, signal, cache: false, modelTier: 'default' }), found = splitScan(r.text, batch); for (const n of batch) if (found.has(n)) { byNumber.get(n).t = found.get(n); byNumber.get(n).read = true; read++; } else failed++; } catch (e) { if (signal?.aborted || STOPS.has(e?.code) || (!read && ++errors >= 3)) throw e; failed += batch.length; }
     onProgress?.(Math.min(i + size, left.length), left.length);
   }
   return { failed };

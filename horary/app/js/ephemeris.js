@@ -54,10 +54,9 @@ export async function loadEphemeris(wasmBytes) {
 
   // A silent fall-back to the lower-precision Moshier model would break the precision promise.
   const requireSwiss = (flags, what) => {
-    if (flags < 0) throw new Error(`Swiss Ephemeris: ${what}: ${outS()}`);
-    if (flags & MOSHIER || !(flags & FLAG.SWIEPH)) {
-      throw new Error(`Swiss Ephemeris data does not cover this date (${what}). Supported years: 1200 to 2399.`);
-    }
+    const missing = flags < 0 && /not found|outside/.test(outS());
+    if (flags < 0 && !missing) throw new Error(`Swiss Ephemeris: ${what}: ${outS()}`);
+    if (missing || flags & MOSHIER || !(flags & FLAG.SWIEPH)) throw new Error('This date is outside the planetary data. The app covers the years 1200 to 2399.');
   };
 
   const api = {

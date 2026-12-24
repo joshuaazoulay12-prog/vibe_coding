@@ -103,11 +103,13 @@ async function askJson(ask, prompt, { wait, ...options }, good, tries = 1) {
 }
 
 /**
- * Runs the parts not yet done, two at a time; one that fails is asked once more at the end. `done` maps a job id to its saved result, so a stopped
- * reading picks up where it left off. onPart is called after each part so the caller can save it.
+ * Runs the parts not yet done, two at a time; one that fails is asked once more at the end. Three failures
+ * with nothing read end the run, so a lasting fault does not eat into the person's plan. `done` maps a job id
+ * to its saved result, so a stopped reading picks up where it left off. onPart is called after each part so
+ * the caller can save it.
  */
 export async function readLibrary({ ask, jobs, facts, topic, done = {}, onPart, onState, signal, wait, together = 2 }) {
-  const queue = jobs.filter((j) => !done[j.id]), results = { ...done }, again = new Set(); let stop = null, trouble = null;
+  const queue = jobs.filter((j) => !done[j.id]), results = { ...done }, again = new Set(); let stop = null, trouble = null, read = 0, failures = 0;
   const worker = async () => {
     while (queue.length && !stop) {
       const job = queue.shift(), started = Date.now(); onState?.(job, 'reading');
@@ -115,11 +117,12 @@ export async function readLibrary({ ask, jobs, facts, topic, done = {}, onPart, 
         if (again.has(job.id)) await pause(wait ?? 2500, signal);
         const { value, truncated } = await askJson(ask, partPrompt(job, facts, topic), { signal, wait, modelTier: 'default', onText: (x) => onState?.(job, 'writing', x?.text?.length ?? 0) }, (v) => Array.isArray(v.notes));
         results[job.id] = { ...checkNotes(job, value), truncated, pages: jobPages(job), characters: jobChars(job), title: jobTitle(job), seconds: Math.round((Date.now() - started) / 1000) };
-        onState?.(job, 'done'); await onPart?.(job, results[job.id], results);
+        read++; onState?.(job, 'done'); await onPart?.(job, results[job.id], results);
       } catch (e) {
         onState?.(job, 'failed');
         const named = Object.assign(new Error(e?.message ?? 'This part failed.'), { code: e?.code, reason: e?.reason, part: jobTitle(job) });
         if (STOPS.has(e?.code)) stop ??= Object.assign(named, { part: null }); // a limit or the Stop button: more requests would not help
+        else if (!read && ++failures >= 3) stop ??= named;
         else if (!SAME.has(e?.code) && !again.has(job.id)) { again.add(job.id); queue.push(job); } else trouble = named; // the other parts go on
       }
     }
