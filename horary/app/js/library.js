@@ -22,9 +22,12 @@ export function splitPages(pages) {
   return parts;
 }
 
-/** A page's name: its printed number, or its place in the file where no number is printed. */
-export const pageName = (book, page) => (page.p ? String(page.p) : book.pageStyle === 'pdf' ? String(page.n) : `file ${page.n}`);
-export const citeLabel = (book, page) => `${book.short} ${page.p || book.pageStyle === 'pdf' ? `p.\u00A0${page.p ?? page.n}` : `file p.\u00A0${page.n}`}`;
+/**
+ * A page's name: its printed number, a name of its own (`s`, such as xii), or its place in the file. A book without pages, such as
+ * most e-books, is cut into sections, and those are counted.
+ */
+export const pageName = (book, page) => (page.p ? String(page.p) : page.s ? page.s : book.pageStyle === 'pdf' || book.pageStyle === 'text' ? String(page.n) : `file ${page.n}`);
+export const citeLabel = (book, page) => `${book.short} ${page.p || page.s ? `p.\u00A0${page.p ?? page.s}` : book.pageStyle === 'text' ? `section\u00A0${page.n}` : book.pageStyle === 'pdf' ? `p.\u00A0${page.n}` : `file p.\u00A0${page.n}`}`;
 
 // ---- Finding a quote in the text ----------------------------------------------------------------
 const letterOrDigit = /[\p{L}\p{N}]/u;

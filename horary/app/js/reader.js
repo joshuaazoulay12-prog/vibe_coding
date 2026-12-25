@@ -70,26 +70,35 @@ const plainName = (v) => String(v ?? '').toLowerCase().replace(/^\W*(?:page|p\.)
  * but loses side and weight, with a note of what is true.
  */
 export function checkPart(job, reply, chart) {
-  const all = labels(job), left = new Set(all), whole = new Set(), indexes = new Map(job.groups.map((g) => [g.book, indexPages(g.pages)])), known = new Set((chart?.rows ?? []).map((r) => r.id).filter(Boolean)), notes = [], says = new Map(); let dropped = 0, wrong = 0;
-  for (const raw of list(reply?.pages)) {
-    const name = plainName(raw?.p), same = [...left].filter((x) => plainName(x.name) === name), hit = same.find((x) => opensWith(x.page, raw.first)) ?? [...left].find((x) => opensWith(x.page, raw.first, 16));
-    if (hit) { left.delete(hit); if (closesWith(hit.page, raw.last)) whole.add(hit); const text = clip(raw.says, 320); says.set(hit, /^[-\u2013\u2014.\s]*$/.test(text) ? '' : text); }
-    const at = hit ?? all.find((x) => plainName(x.name) === name);
+  const known = new Set((chart?.rows ?? []).map((r) => r.id).filter(Boolean)), notes = []; let dropped = 0, wrong = 0;
+  const proof = provePages(job, reply, (raw) => raw.says, (raw, find) => {
     for (const n of list(raw?.notes)) {
-      if (notes.length >= MOST) break; let found = null;
-      for (const g of [...(at ? [at.book] : []), ...indexes.keys()]) { const f = locate(indexes.get(g), n?.quote, at?.book === g ? { file: at.page.n } : undefined); if (f) { found = { ...f, book: g }; break; } }
-      const applies = clip(n?.applies, 700); if (!found || applies.length < 10) { dropped++; continue; } const quote = clip(found.text, 420); if (notes.some((x) => x.quote === quote)) continue;
+      if (notes.length >= MOST) break; const found = find(n?.quote), applies = clip(n?.applies, 700); if (!found || applies.length < 10) { dropped++; continue; } const quote = clip(found.text, 420); if (notes.some((x) => x.quote === quote)) continue;
       const off = chart ? checkClaims(applies, chart.c, chart.rows, chart.others) : []; if (off.length) wrong++;
       notes.push({ book: found.book.id, page: found.page.n, cite: citeLabel(found.book, found.page), quote, exact: found.exact, applies, facts: list(n.facts).map((x) => String(x).trim()).filter((x) => known.has(x)).slice(0, 8), side: off.length || !SIDES.includes(n.side) ? 'neutral' : n.side, weight: off.length ? 1 : Math.min(3, Math.max(1, Math.round(Number(n.weight)) || 1)), kind: KINDS.includes(n.kind) ? n.kind : 'rule', ...(off.length ? { off: off.map((x) => x.truth).join('; ') } : {}) });
     }
+  });
+  return { notes, dropped, wrong, ...proof };
+}
+/**
+ * Goes through a reply page by page. A page is proven when both its first and its last words came back. `saying` takes what the reply
+ * says of a page, and `each(raw, find)` gets every answer; `find(quote)` returns the words where they stand: { text, page, book, exact }.
+ */
+export function provePages(job, reply, saying, each) {
+  const all = labels(job), left = new Set(all), whole = new Set(), indexes = new Map(job.groups.map((g) => [g.book, indexPages(g.pages)])), says = new Map();
+  for (const raw of list(reply?.pages)) {
+    const name = plainName(raw?.p), same = [...left].filter((x) => plainName(x.name) === name), hit = same.find((x) => opensWith(x.page, raw.first)) ?? [...left].find((x) => opensWith(x.page, raw.first, 16));
+    if (hit) { left.delete(hit); if (closesWith(hit.page, raw.last)) whole.add(hit); const text = clip(saying(raw), 320); says.set(hit, /^[-\u2013\u2014.\s]*$/.test(text) ? '' : text); }
+    const at = hit ?? all.find((x) => plainName(x.name) === name);
+    each(raw, (quote) => { for (const g of [...(at ? [at.book] : []), ...indexes.keys()]) { const f = locate(indexes.get(g), quote, at?.book === g ? { file: at.page.n } : undefined); if (f) return { ...f, book: g }; } return null; });
   }
-  return { notes, dropped, wrong, says: all.map((x) => ({ book: x.book.id, n: x.page.n, p: pageName(x.book, x.page), ok: whole.has(x), seen: !left.has(x), says: says.get(x) ?? '' })), missing: all.filter((x) => !whole.has(x)).map((x) => ({ book: x.book.id, n: x.page.n })) };
+  return { says: all.map((x) => ({ book: x.book.id, n: x.page.n, p: pageName(x.book, x.page), ok: whole.has(x), seen: !left.has(x), says: says.get(x) ?? '' })), missing: all.filter((x) => !whole.has(x)).map((x) => ({ book: x.book.id, n: x.page.n })) };
 }
 /** Requests for the pages that were not proven read, gathered from all books. Each round asks for fewer pages at a time, because a request that failed would fail the same way again. */
-export function planMissing(library, results, round) {
+export function planMissing(library, results, round, share = 1) {
   const want = new Map(); for (const r of Object.values(results)) for (const m of r.missing ?? []) want.set(`${m.book}|${m.n}`, m); for (const r of Object.values(results)) for (const s of r.says ?? []) if (s.ok) want.delete(`${s.book}|${s.n}`);
   if (!want.size) return []; const only = library.map(({ book, parts }) => ({ book, parts: [parts.flat().filter((p) => want.has(`${book.id}|${p.n}`))] })).filter((x) => x.parts[0].length);
-  const first = Object.keys(results).filter((id) => id[0] === 'q').length + 1; return planReading(only, 'full', { share: 2 ** round }).map((j, i) => ({ ...j, id: `q${String(first + i).padStart(3, '0')}`, round }));
+  const first = Object.keys(results).filter((id) => id[0] === 'q').length + 1; return planReading(only, 'full', { share: share * 2 ** round }).map((j, i) => ({ ...j, id: `q${String(first + i).padStart(3, '0')}`, round }));
 }
 /** About how many requests a reading takes, from the sizes on the shelf: those for the pages and those for the judgement. A long book fills requests of its own, small ones share. */
 export function requestsFor(books) {
@@ -102,12 +111,13 @@ export const pagesIn = (text) => (String(text ?? '').match(/"first"\s*:/g) ?? []
 /**
  * Runs the requests that are not done yet. Pages that were not proven read, those of a request that failed included, are asked for
  * again, twice at most and fewer at a time. Three failures with nothing read end the run, so a lasting fault does not eat into the
- * person's plan. `done` maps a request's id to its saved result, so a stopped reading picks up where it left off.
+ * person's plan. `done` maps a request's id to its saved result, so a stopped reading picks up where it left off. `prompt` and `check`
+ * are for another purpose than judging one chart, such as the study of a new book.
  */
-export async function readLibrary({ asker, library, jobs, facts, topic, chart, done = {}, onPart, onState, onPlan, signal, wait, together = 3 }) {
+export async function readLibrary({ asker, library, jobs, facts, topic, chart, prompt = (job) => partPrompt(job, facts, topic), check = (job, reply) => checkPart(job, reply, chart), share = 1, done = {}, onPart, onState, onPlan, signal, wait, together = 3 }) {
   const results = { ...done }; let plan = jobs, read = Object.values(results).filter((r) => r.proven).length, failures = 0;
   for (let round = 0; round <= 2; round++) {
-    if (round) { plan = planMissing(library, results, round); if (!plan.length) break; onPlan?.(plan, round); await pause(wait ?? 2500, signal); }
+    if (round) { plan = planMissing(library, results, round, share); if (!plan.length) break; onPlan?.(plan, round); await pause(wait ?? 2500, signal); }
     await runJobs(plan.filter((j) => !results[j.id]));
   }
   return results;
@@ -118,13 +128,13 @@ export async function readLibrary({ asker, library, jobs, facts, topic, chart, d
       while (queue.length && !stop) {
         const job = queue.shift(), started = Date.now(), about = { id: job.id, title: jobTitle(job), pages: jobPages(job), characters: jobChars(job) }; onState?.(job, 'reading', 0);
         try {
-          const { value, truncated } = await asker.json(partPrompt(job, facts, topic), { work: 'pages', tries: 1, good: (v) => Array.isArray(v.pages) && v.pages.length > 0, onText: (x) => onState?.(job, 'writing', pagesIn(x?.text)) }), got = checkPart(job, value, chart), proven = about.pages - got.missing.length;
+          const { value, truncated } = await asker.json(prompt(job), { work: 'pages', tries: 1, good: (v) => Array.isArray(v.pages) && v.pages.length > 0, onText: (x) => onState?.(job, 'writing', pagesIn(x?.text)) }), got = check(job, value), proven = about.pages - got.missing.length;
           results[job.id] = { ...about, proven, ...got, truncated, seconds: Math.round((Date.now() - started) / 1000) }; if (proven) read++; await onPart?.(job, results[job.id], results); onState?.(job, 'done', proven);
         } catch (e) {
           onState?.(job, 'failed', 0); const named = Object.assign(new Error(e?.message ?? 'This part failed.'), { code: e?.code, reason: e?.reason, results });
           if (STOPS.has(e?.code)) stop ??= named; // a limit or the Stop button: more requests would not help
           else if (!read && ++failures >= 3) stop ??= Object.assign(named, { part: about.title });
-          else { results[job.id] = { ...about, proven: 0, ...checkPart(job, null, chart), failed: e?.code ?? 'upstream_error' }; await onPart?.(job, results[job.id], results); } // its pages come round again
+          else { results[job.id] = { ...about, proven: 0, ...check(job, null), failed: e?.code ?? 'upstream_error' }; await onPart?.(job, results[job.id], results); } // its pages come round again
         }
       }
     };

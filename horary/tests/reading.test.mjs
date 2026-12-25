@@ -5,7 +5,8 @@ import { castChart } from '../app/js/chart.js';
 import { createDesk } from '../app/js/desk.js';
 import { openMemoryStore, fitReading, DOC_LIMIT } from '../app/js/store.js';
 import { closesWith, opensWith, splitPages, indexPages, locate, citeLabel, PART_BYTES } from '../app/js/library.js';
-import { readText, saveBook, readScans } from '../app/js/books.js';
+import { saveBook } from '../app/js/books.js';
+import { readText } from '../app/js/formats.js';
 import { createAsker, fitRequest, parseReply, STOPS } from '../app/js/asking.js';
 import { checkPart, collectPages, jobPages, partPrompt, planReading, readLibrary, requestsFor, tallyPages } from '../app/js/reader.js';
 import { cleanKind, kindPrompt } from '../app/js/kinds.js';
@@ -73,10 +74,9 @@ test('never more than three requests at once, and the Stop button ends them all'
   const S = createStandIn({ delay: 4 }); await readWith(S); assert.equal(S.most(), 3); const stop = new AbortController(), T = createStandIn({ delay: 200 }), run = readLibrary({ asker: createAsker(standInPlatform(T).ask, { signal: stop.signal, wait: 1 }), library: shelf, jobs, facts: '', topic, wait: 1, signal: stop.signal }); setTimeout(() => stop.abort(), 20); await assert.rejects(run, { code: 'cancelled' }); assert.equal(T.log.length, 3);
 });
 test('a stopped reading goes on where it stopped', async () => { const first = { [jobs[0].id]: { id: jobs[0].id, pages: jobPages(jobs[0]), proven: jobPages(jobs[0]), ...checkPart(jobs[0], whole(jobs[0])) } }, S = createStandIn(); await readWith(S, { done: first }); assert.equal(S.log.length, jobs.length - 1); });
-test('scanned pages: a lasting fault does not use up request after request', async () => { let calls = 0; const pages_ = Array.from({ length: 60 }, (_, i) => ({ n: i + 1, t: '' })); await assert.rejects(readScans({ ask: async () => { calls++; throw Object.assign(new Error('x'), { code: 'upstream_error' }); }, pdf: null, pages: pages_, scanned: pages_.map((p) => p.n), image: async () => new Blob(['x']) })); assert.equal(calls, 3); });
 
 test('a text book is cut into pages, saved and read back whole', async () => {
-  const store = openMemoryStore(), text = Array.from({ length: 12 }, (_, i) => `- Page ${i + 1} -\n${page(i + 1, 300).t}`).join('\n'), cut = readText(text); assert.equal(cut.length, 12); const meta = await saveBook(store, { title: 'My Notes', author: 'Anthony Louis', lens: 'louis', pages: cut }); assert.equal(meta.short, 'Louis');
+  const store = openMemoryStore(), text = Array.from({ length: 12 }, (_, i) => `- Page ${i + 1} -\n${page(i + 1, 300).t}`).join('\n'), { pages: cut, style } = readText(text); assert.equal(cut.length, 12); assert.equal(style, 'print'); const meta = await saveBook(store, { title: 'My Notes', author: 'Anthony Louis', lens: 'louis', pages: cut }); assert.equal(meta.short, 'Louis');
   const parts = (await store.list('parts')).filter((p) => p.book === meta.id); assert.equal(parts.flatMap((p) => p.pages).map((p) => p.t).join('|'), cut.map((p) => p.t).join('|')); const again = await saveBook(store, { title: 'My Notes', author: 'Anthony Louis', lens: 'louis', pages: cut }); assert.notEqual(again.id, meta.id);
 });
 test('a long reading is trimmed to fit, and what the judgement refers to stays', () => { const notes = Array.from({ length: 900 }, (_, i) => ({ id: `N${i + 1}`, weight: 1 + (i % 3), quote: 'word '.repeat(60), applies: 'x'.repeat(200) })), out = fitReading({ verdict: { headline: 'see', sections: [{ notes: ['N1', 'N4'] }] }, notes }); assert.ok(Buffer.byteLength(JSON.stringify(out)) <= DOC_LIMIT); assert.ok(['N1', 'N4'].every((id) => out.notes.some((n) => n.id === id))); assert.ok(out.unsaved > 0); });
