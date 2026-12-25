@@ -6,6 +6,7 @@ import { span, worthWords } from './judge.js';
 import { norm180 } from './sky.js';
 import { formatWhen } from './time.js';
 import { edges, edgeWords } from './edges.js';
+import { finerPoints } from './finer.js';
 import { CLASSICAL, HOUSE_MEANING, OUTER, SIGNS } from './tables.js';
 
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -23,7 +24,7 @@ const planetsIn = (text) => [...new Set(String(text).replace(/of the nature of [
  */
 export function factRows(result, info, { testimonies = true, describe = null } = {}) {
   const c = result.lead.chart, P = c.planets, S = result.significators, rows = [], when = (jd) => formatWhen(jd, info.zone, { seconds: true }), at = (lon) => formatPosition(lon, true); let n = 0, r = 0;
-  const head = (t) => rows.push({ head: t }), say = (text) => rows.push({ text }), fact = (kind, about, text) => { rows.push({ id: `F${++n}`, kind, about, text }); }, rule = (about, text, points) => { rows.push({ id: `R${++r}`, kind: 'rule', about, text, points }); };
+  const head = (t) => rows.push({ head: t }), say = (text) => rows.push({ text }), fact = (kind, about, text, more) => { rows.push({ id: `F${++n}`, kind, about, text, ...more }); }, rule = (about, text, points) => { rows.push({ id: `R${++r}`, kind: 'rule', about, text, points }); };
 
   say(`QUESTION: ${info.question}`);
   if (info.background) say(`BACKGROUND GIVEN BY THE PERSON: ${info.background}`);
@@ -79,6 +80,8 @@ export function factRows(result, info, { testimonies = true, describe = null } =
   if (result.timings.length) { head('TIME: spans of degrees that could be read as time'); for (const t of result.timings) fact('time', planetsIn(t.text), `${t.text}: ${t.amount.toFixed(1)} units, ${either(t.lilly)} by Lilly's scale, ${either(t.houlding)} by Houlding's${t.exact ? `; it is exact in the sky ${when(t.exact)}` : ''}`); }
   if (info.eph) { const close = edges(info.eph, c, { houses: [S.querentHouse, S.quesitedHouse], rulers: [S.querent, S.quesited] }).slice(0, 8); head('IF THE CLOCK WERE A LITTLE OFF: changes within ten minutes'); if (close.length) for (const e of close) fact('clock', planetsIn(e.text), edgeWords(e)); else fact('clock', [], 'No cusp changes its sign and no planet its house'); }
   if (describe) { head(describe.title.toUpperCase()); for (const x of describe.rows) fact('describe', planetsIn(`${x.label} ${x.text}`), `${x.label}: ${x.text} [${x.refs.join('; ')}]`); }
+  // Last of the numbered facts, so that the numbers above stay the same whatever is added here.
+  if (info.eph) for (const g of finerPoints(info.eph, result, info)) { head(g.name.toUpperCase()); for (const x of g.rows) fact('finer', planetsIn(x.text), `${x.text} [${x.refs.join('; ')}]`, { group: g.id, name: g.name }); }
   if (testimonies) {
     head(`WHAT THE APP'S RULES FOUND (total ${sg(result.score)}; above zero favours "yes")`); for (const t of result.testimonies) rule(planetsIn(t.text), `${sg(t.points)} ${t.text} [${t.refs.join('; ')}]`, t.points);
     if (result.extra.notes.length) { head('REMARKS FROM THE RULES (they do not vote)'); for (const x of result.extra.notes) rule(planetsIn(`${x.label} ${x.text}`), `${x.label}: ${x.text} [${x.refs.join('; ')}]`, 0); }

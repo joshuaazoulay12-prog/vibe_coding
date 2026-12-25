@@ -19,7 +19,7 @@ export function mountShelf({ desk, platform, say, explain }) {
     // A file dropped beside the field would otherwise replace the page with the file.
     const carries = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files'); for (const [event, over] of [['dragover', true], ['dragleave', false], ['drop', false]]) root.addEventListener(event, (e) => { if (!carries(e)) return; e.preventDefault(); drop.classList.toggle('over', over); if (event === 'drop') take([...e.dataTransfer.files]); });
     show(root, h('div', { class: 'band' }, h('div', { class: 'wrap two' }, h('div', { class: 'stackit' }, h('h1', null, 'Books'), h('p', { class: 'lede', id: 'shelfline' }), h('p', { id: 'addline' })), h('div', { class: 'stackit' }, drop, h('p', { class: 'problem', id: 'addproblem', role: 'alert' })))),
-      h('div', { class: 'paper wrap' }, h('section', { id: 'adding', hidden: true }), h('section', null, h('h2', null, 'On the shelf'), h('ul', { class: 'shelf', id: 'shelf' }), h('p', { id: 'shelfempty' })),
+      h('div', { class: 'paper wrap' }, h('section', { id: 'adding', hidden: true }), h('section', null, h('h2', null, 'On the shelf'), h('ul', { class: 'shelf', id: 'shelf' }), h('p', { id: 'shelfempty' }), h('div', { id: 'free', hidden: true })),
         h('section', null, h('h2', null, 'Find words in the books'), h('form', { class: 'inline', on: { submit: (e) => { e.preventDefault(); search(); } } }, h('input', { id: 'look', type: 'search', autocomplete: 'off', 'aria-label': 'Words to find', placeholder: 'collection of light' }), h('button', { class: 'go' }, 'Find')), h('div', { id: 'found', 'aria-live': 'polite' })), h('section', null, h('h2', null, 'The nine astrologers'), h('div', { id: 'nine' }))));
   }
   function take(files) { if (!files.length) return; if (!adding) { $('addproblem').textContent = 'The app is still loading. Try again in a moment.'; return; } $('addproblem').textContent = ''; adding.add(files); }
@@ -34,12 +34,18 @@ export function mountShelf({ desk, platform, say, explain }) {
     for (const [id, c] of cards) if (!books.some((b) => b.id === id)) { c.node.remove(); cards.delete(id); }
     // A card is moved only when its place is another one: moving it would take the keyboard's place on it away.
     for (const [i, b] of books.entries()) { if (!cards.has(b.id)) cards.set(b.id, { node: h('li', { class: 'entry' }) }); const c = cards.get(b.id), at = $('shelf').children[i] ?? null; card(b, c); if (at !== c.node) $('shelf').insertBefore(c.node, at); }
-    nine(books);
+    free(books); nine(books);
+  }
+  /** Bonatti's book is free of copyright and lies ready in the app's own files. */
+  function free(books) {
+    const box = $('free'), away = d.state.ready.books && !books.some((b) => b.id === 'bonatti'); if (box.hidden === !away) return; box.hidden = !away; if (!away) return;
+    const put = h('button', { type: 'button', on: { click: async () => { put.disabled = true; try { const got = await fetch('data/bonatti.json'); if (!got.ok) throw new Error('The book could not be loaded. Try again in a moment.'); await d.addFree(await got.json()); say('The book is on the shelf.'); } catch (e) { say(explain(e)); } put.disabled = false; } } }, 'Put it on the shelf');
+    show(box, h('div', { class: 'status' }, h('p', null, 'Guido Bonatti\u2019s 146 Considerations, in the English edition of 1676, are free of copyright and come with the app: 125 pages.'), h('div', { class: 'buttons' }, put)));
   }
   /** A card is made anew only when something in it changed, so that an open part stays open and a button stays under the finger. */
   function card(b, c) {
     const r = run(b), sign = JSON.stringify([b.title, b.author, b.lens, b.study?.at, r?.stage, r?.error?.code, halves.get(b.id), limits.claude]); if (sign !== c.sign) { c.sign = sign; c.move = null; show(c.node, h('div', { class: 'stackit' }, h('div', null, h('h3', null, b.title), h('p', null, `${b.author}. ${count(b.pageCount, b.pageStyle === 'text' ? 'section' : 'page')} with text${b.pdfPages > b.pageCount ? ` of ${num(b.pdfPages)}` : ''}, ${num(b.characters)} letters.${b.lens && !b.builtIn ? ` Read as the method of ${schoolById(b.lens)?.name}.` : ''}`), b.about ? h('p', { class: 'hint' }, b.about) : null, b.left ? h('p', { class: 'hint' }, `Not in the text: ${without(b.left)}.${b.empty?.length && b.empty.length <= 12 ? ` Pages left out: ${b.empty.join(', ')}.` : ''}`) : null), b.builtIn ? null : study(b, c)),
-      h('div', { class: 'stackit' }, b.builtIn ? null : change(b), twoStep('Remove', `Take \u201C${b.title}\u201D off the shelf?${b.builtIn ? '' : ' What its study found goes with it.'} You would have to add the file again.`, 'Remove it', async () => { try { await d.removeBook(b); say('The book is off the shelf.'); } catch (e) { say(explain(e)); } }))); }
+      h('div', { class: 'stackit' }, b.builtIn ? null : change(b), twoStep('Remove', `Take \u201C${b.title}\u201D off the shelf?${b.builtIn ? '' : ' What its study found goes with it.'} ${b.free ? 'You can put it back at any time.' : 'You would have to add the file again.'}`, 'Remove it', async () => { try { await d.removeBook(b); say('The book is off the shelf.'); } catch (e) { say(explain(e)); } }))); }
     if (r?.busy && c.move) { const [part, text] = STEP[r.stage]?.(r) ?? [0, '']; c.move.to(part, r.waiting ? `${text} Claude is busy just now. This waits a little and goes on by itself.` : text); }
   }
   function change(b) {
@@ -79,7 +85,7 @@ export function mountShelf({ desk, platform, say, explain }) {
   }
   function nine(books) {
     const sets = lensSettings(books), manner = (s) => { const o = { ...s.options, ...sets[s.id]?.options }, u = { ...s.uses, ...sets[s.id]?.uses }; return `${o.triplicity === 'dorothean' ? 'Three rulers for each triplicity' : 'Lilly\u2019s triplicities'}, ${u.strictures ? 'warnings before judgement heeded' : 'warnings before judgement set aside'}, ${u.outers >= 0.5 ? 'outer planets used' : u.outers > 0 ? 'outer planets used a little' : 'no outer planets'}.${sets[s.id] ? ` From the book you added: ${Object.entries(books.filter((b) => b.lens === s.id).reduce((all, b) => ({ ...all, ...b.study?.settings }), {})).filter(([k, v]) => SETTINGS[k] && !v.off).map(([k, v]) => `${SETTINGS[k].name.toLowerCase().replace(/uranus|neptune|pluto/g, (w) => w[0].toUpperCase() + w.slice(1))} ${SETTINGS[k].degrees ? `${v.value}\u00B0` : SETTINGS[k].words[v.value]}`).join('; ')}.` : ''}`; };
-    show($('nine'), table([['Astrologer', 'name'], ['Books on the shelf'], ['How the app judges in this manner'], ['What that rests on']], SCHOOLS.map((s) => { const own = books.filter((b) => b.lens === s.id); return [h('strong', null, s.name), own.length ? own.map((b) => b.title).join('; ') : 'None', manner(s), s.status === 'book' ? 'The attached book. Each rule names its page.' : `${s.note}${own.length ? ' You added a book, so this method now counts, and Claude reads the book itself for each chart.' : ' Shown for comparison and not counted until you add a book.'}`]; })));
+    show($('nine'), table([['Astrologer', 'name'], ['Books on the shelf'], ['How the app judges in this manner'], ['What that rests on']], SCHOOLS.map((s) => { const own = books.filter((b) => b.lens === s.id); return [h('strong', null, s.name), own.length ? own.map((b) => b.title).join('; ') : 'None', manner(s), s.status === 'book' ? `${s.note ?? 'The attached book.'} Each rule names its page.` : `${s.note}${own.length ? ' You added a book, so this method now counts, and Claude reads the book itself for each chart.' : ' Shown for comparison and not counted until you add a book.'}`]; })));
   }
 
   // ---- Searching ----

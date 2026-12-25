@@ -16,6 +16,8 @@ export const GLYPHS = {
 export const CHALDEAN = ['Saturn', 'Jupiter', 'Mars', 'Sun', 'Venus', 'Mercury', 'Moon'];
 
 export const RULER = ['Mars', 'Venus', 'Mercury', 'Moon', 'Sun', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Saturn', 'Jupiter'];
+/** The rulers the moderns give Scorpio, Aquarius and Pisces. Of the nine only Lavoie's column uses them. */
+export const MODERN_RULER = { 7: 'Pluto', 10: 'Uranus', 11: 'Neptune' };
 export const EXALTATION = ['Sun', 'Moon', null, 'Jupiter', null, 'Mercury', 'Saturn', null, null, 'Mars', null, 'Venus']; // CA 104
 export const EXALTATION_DEGREE = { Sun: 19, Moon: 3, Jupiter: 15, Mercury: 15, Saturn: 21, Mars: 28, Venus: 27 };
 

@@ -8,13 +8,14 @@ import { contextFor, guessSubject, guessTopic } from './guess.js';
 import { aboutSelf, aboutThem, answerWords, nameOf } from './voice.js';
 import { actualSign, balance, calibration, judgeWeights, lensRecord, reliability, review, similar, trackRecord, weigher } from './learn.js';
 import { applyReview, awaiting, cleanReview, emptyMemory, forgetChart, happenedWords, recall, reviewPrompt, rulesNow, saidWords, settledOnly, tallyCharts } from './memory.js';
-import { createDrafts, createLibrary, removeBook, sameText, saveBook } from './books.js';
+import { createDrafts, createLibrary, removeBook, sameText, saveBook, saveFree } from './books.js';
 import { fitReading, newId } from './store.js';
 import { daysUntil, deadlineIn, deadlineOf, takesDeadline, withDeadline } from './deadline.js';
 import { isSharp } from './time.js';
 import { createAsker, fitRequest, oneDoor, parseReply, prose, STOPS } from './asking.js';
 import { cleanKind, kindPrompt } from './kinds.js';
 import { factText } from './facts.js';
+import { finerPoints } from './finer.js';
 import { followPrompt, searchWeb } from './talk.js';
 import { chartTools, quotedPages } from './tools.js';
 import { correct, GUIDE } from './council.js';
@@ -110,7 +111,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     const result = judge(eph, record.moment, record.topic, { ...record.ctx, books: record.lenses?.filter((l) => l.counted).map((l) => l.id) ?? [], lensSets: record.lensSets ?? {}, weight: (t) => record.weights?.[t] ?? 1 }), chart = result.lead.chart, S = result.significators, topic = result.topic;
     const describe = topic.mode === 'lost' ? { title: 'Where to look', rows: whereLost(chart, S.quesitedHouse, S.quesited).out } : ['health', 'survive'].includes(topic.mode) ? { title: 'Parts of the body shown', rows: bodyParts(chart, S.querentHouse, topic.mode === 'health' ? S.quesitedHouse : ((S.querentHouse + 4) % 12) + 1) } : null;
     if (describe) describe.rows = describe.rows.map((x) => ({ ...x, text: article(aboutSelf(topic, record.ctx) ? x.text : aboutThem(x.text, nameOf(topic, record.ctx))) }));
-    return { record, result, chart, describe };
+    return { record, result, chart, describe, finer: () => finerPoints(eph, result, { question: record.question, placeText: record.place, zone: record.clock }) };
   }
   /** The numbered facts of a saved chart, with everything needed to hold a statement against it. */
   function factsOf(id) { const { record, result, describe } = open(id), rows = rowsOf(record, result, eph, describe); return { result, rows, text: factText(rows), chart: { c: result.lead.chart, rows, others: result.lenses.map((l) => l.chart) } }; }
@@ -189,6 +190,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     addBook: (book, progress) => saveBook(store, book, progress), loadLibrary: loadShelf,
     /** Puts a wrong title, author or method right. The short name stays, because saved readings cite the book by it. */
     editBook: (id, { title, author, lens }) => store.change('books', id, (old) => ({ ...old, title: title.trim() || old.title, author: author.trim() || old.author, lens: lens || null })), study: studies.study, stopStudy: studies.stop, studyWaiting: studies.waiting, findings: studies.findings, setUse: studies.setUse,
+    addFree: (file) => saveFree(store, file),
     async removeBook(book) { studies.stop(book.id); await state.studies.get(book.id)?.over; state.studies.delete(book.id); await removeBook(store, state.books.find((b) => b.id === book.id) ?? book); await loadCases(); } };
 }
 export { answerWords };

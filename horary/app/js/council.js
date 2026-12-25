@@ -8,7 +8,7 @@ import { checkClaims, sentences } from './claims.js';
 
 const VERDICTS = ['yes', 'no', 'unclear'], verdictOf = (v) => (VERDICTS.includes(v) ? v : 'unclear'), figure = (v) => Math.round(Math.min(100, Math.max(0, Number(v) || 0)));
 
-/** What the four attached books teach about weighing a chart, in this app's own words. Pages are the printed ones; CA is Lilly's Christian Astrology. */
+/** What the four attached books and Bonatti's Considerations teach about weighing a chart, in this app's own words. Pages are the printed ones; CA is Lilly's Christian Astrology. */
 export const GUIDE = [
   'First comes how the two rulers meet. A conjunction, sextile or trine still applying, out of good places, brings the matter about. A square does so when each planet has dignity where it stands or receives the other. An opposition rarely does, and then with regret (CA 125, 317 to 318).',
   'An aspect counts only if it is completed before either planet leaves its sign or turns back. It is prevented when a third planet first completes an aspect with one of the two (CA 110 to 113; Frawley 95, 117, 121). A third planet that is ruled by the one being applied to does not prevent it (Frawley 20). A contact by antiscion can prevent it, though less surely (Frawley 26, 97). When only the time is asked, such a planet delays and does not prevent (Frawley 52).',
@@ -17,6 +17,7 @@ export const GUIDE = [
   'Dignity by sign shows quality and good will. Place, speed, direction and freedom from the Sun show the power to act (CA 113 to 115). In contests that power comes first (Frawley 12, 28). Combustion is the greatest harm (CA 111, 300).',
   'The Moon carries events: her last aspect is what has been, her next what comes (CA 299). Void of course, she brings little about, less so in Taurus, Cancer, Sagittarius and Pisces (CA 112, 299).',
   'Saturn and Mars give less than they promise and harm more when they are peregrine; Jupiter and Venus help in full only when they have dignity (CA 299 to 300).',
+  'Bonatti fears a hurt Moon above every other hindrance, unless she or the planet that hurts her sees the Ascendant by trine or sextile (Bonatti 56 to 57). The ruler of the last New or Full Moon in an angle of the matter promises it even where little else does; cadent, it hardly ever comes about (Bonatti 53 to 54). When both rulers and the Moon join, the whole of it is done; when the planet that brings it about goes on to one that is hurt or does harm, it can come to nothing after it seems settled (Bonatti 72 to 73).',
   'Never rest an answer on one testimony. Two or more that agree are needed, and the main ones outweigh the small ones (CA 132, 225).',
   'The warnings before judgement ask for care (CA 121 to 123; Warnock 12). Frawley judges every chart (Frawley 8).',
   'Outer planets and fixed stars count only when they stand close to a ruler or an angle (Frawley 28, 61, 87).',

@@ -2,6 +2,7 @@
 // were stopped half-way. All files are put together here from invented text.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { asFile, docx, epub, zip } from './files.mjs';
 import { page, pages as leaves, book as invented, fault } from './shelf.mjs';
 import { createStandIn, standInPlatform } from './standin.mjs';
@@ -9,7 +10,7 @@ import { openZip, readableText } from '../app/js/unzip.js';
 import { decode, pageTexts, wordPages } from '../app/js/markup.js';
 import { cutText, kindOf, openBook, readText } from '../app/js/formats.js';
 import { broken, byRuns, drawnOn, partsOfPage, withNumbers } from '../app/js/pdfs.js';
-import { createDrafts, createLibrary, removeBook, sameText, saveBook, settleNumbers } from '../app/js/books.js';
+import { createDrafts, createLibrary, removeBook, sameText, saveBook, saveFree, settleNumbers } from '../app/js/books.js';
 import { citeLabel, pageName } from '../app/js/library.js';
 import { pageBatches, readPictures, readScans, scanPrompt, splitPictures, splitScan } from '../app/js/scans.js';
 import { createAsker } from '../app/js/asking.js';
@@ -118,6 +119,15 @@ test('a book is saved with its numbers, its empty pages by name, and a short nam
   const store = openMemoryStore(), some = [{ n: 1, t: 'cover' }, { n: 2, s: 'ii', t: 'preface' }, { n: 3, p: 1, t: 'one', c: 'Hours' }, { n: 4, p: 2, t: '' }], a = await saveBook(store, { title: 'Horary Hours', author: 'Dr. Ada Farrow', lens: '', pages: some, style: 'pdf', kind: 'pdf' }), [part] = await store.list('parts'); assert.deepEqual(part.pages, [some[0], some[1], some[2]]); assert.deepEqual([a.short, a.pageCount, a.pdfPages, a.empty, a.lens, a.kind], ['Farrow', 3, 4, ['2'], null, 'pdf']);
   const b = await saveBook(store, { title: 'Horary Astrology: Seasons', author: 'Farrow, Ada', pages: some, firstPrinted: 2 }), c = await saveBook(store, { title: 'Seasons', author: 'Ada Farrow and Ben Oakley', pages: some }); assert.equal(b.short, 'Farrow Seasons'); assert.notEqual(c.short, b.short); const parts = await store.list('parts'), its = parts.find((p) => p.book === b.id).pages; assert.deepEqual(its.map((p) => p.p), [undefined, 1, 2]); assert.equal(new Set([a.id, b.id, c.id]).size, 3);
   await store.set('parts', `${a.id}~study`, { book: a.id, docs: [`${a.id}~study-p01`] }); for (const x of ['-p01', '-1-pages1']) await store.set('parts', `${a.id}~study${x}`, { book: a.id }); await store.set('cases', a.id, { cases: [] }); await removeBook(store, { ...a, study: { docs: [`${a.id}~study-1-pages1`], charts: { kept: 1 } } }); assert.ok(!(await store.list('books')).some((x) => x.id === a.id)); assert.ok(!(await store.list('parts')).some((x) => x.book === a.id)); assert.equal((await store.list('cases')).length, 0); await assert.rejects(saveBook(store, { title: 'x', author: 'y', pages: [{ n: 1, t: '' }] }), /No text/);
+});
+
+test('Bonatti\u2019s Considerations come with the app: all 146, page by page, and can go off the shelf and back on', async () => {
+  const file = JSON.parse(readFileSync(new URL('../app/data/bonatti.json', import.meta.url))), { book: b, pages: all } = file, text = all.map((p) => p.t).join(' ').replace(/\s+/g, ' '); assert.equal(all.length, 125); assert.equal(b.pageCount, 125); assert.equal(b.characters, all.reduce((s, p) => s + p.t.length, 0)); assert.deepEqual(all.slice(-118).map((p) => p.p), Array.from({ length: 118 }, (_, i) => i + 1));
+  const WORDS = 'First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth Thirteenth Fourteenth Fifteenth Sixteenth Seventeenth Eighteenth Nineteenth Twentieth'.split(' '); for (const w of WORDS) assert.match(text, new RegExp(`The ${w}`, 'i'), w); for (let n = 21; n <= 146; n++) assert.match(text, new RegExp(`The ${n}(?!\\d)`), `consideration ${n}`);
+  assert.doesNotMatch(text, /[\u017F{}\x00-\x08]/); assert.ok(new TextEncoder().encode(JSON.stringify({ book: b.id, part: 1, pages: all })).length < 250 * 1024, 'fits one document of the storage');
+  const store = openMemoryStore(), lib = createLibrary(store); await saveBook(store, { title: 'A Book of Fields', author: 'Ann Field', lens: '', pages: [page(1), page(2), page(3)] }); await saveFree(store, file);
+  const shelf = await store.list('books'), [got] = await lib.load(shelf); assert.equal(got.book.id, 'bonatti'); assert.equal(got.parts.flat().length, 125); assert.equal(citeLabel(got.book, got.parts.flat().at(-1)), 'Bonatti p.\u00A0118'); assert.equal(citeLabel(got.book, got.parts.flat()[0]), 'Bonatti file p.\u00A01');
+  await removeBook(store, got.book); assert.deepEqual((await store.list('books')).map((x) => x.id), ['a-book-of-fields']); assert.equal(await store.get('parts', 'bonatti-01'), null); await saveFree(store, file); assert.equal((await store.list('books')).length, 2);
 });
 
 test('a book that is on the shelf already is noticed, a different one is not', async () => {

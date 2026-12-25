@@ -7,10 +7,11 @@
 | Time-zone boundaries, https://github.com/evansiroky/timezone-boundary-builder, by way of the npm package `geo-tz` | `app/data/places.txt`: the time zone of each place | Open Database License 1.0 (contains data from OpenStreetMap contributors) |
 | tz-lookup, `@photostructure/tz-lookup@11.8.0` | Loaded from jsDelivr when coordinates are typed | CC0 1.0 |
 | PDF.js, `pdfjs-dist@6.5.438`, Mozilla Foundation, with its decoders for scanned pages: OpenJPEG (JPEG 2000) and PDFium's JBIG2 and fax decoder | Loaded from jsDelivr when a PDF book is added | Apache 2.0; OpenJPEG BSD 2-Clause; PDFium BSD 3-Clause |
+| *Anima Astrologiae*, London 1676: Guido Bonatti's 146 considerations in Henry Coley's English, published by William Lilly. Text transcribed by the Early English Books Online Text Creation Partnership (EEBO-TCP, A48494), https://github.com/textcreationpartnership/a48494 | `app/data/bonatti.json`, made from the transcription by `tools/bonatti.py`. The one book that comes with the app | CC0 1.0. Changed: set as plain text page by page, marks for damaged letters resolved or left out |
 | IM Fell French Canon, by Igino Marini; Alegreya Sans, by Juan Pablo del Peral | Loaded from Google Fonts | SIL Open Font License 1.1 |
 
-The books the app reads are not part of this repository and must not be added to it. The rules in
-`app/js` are written in our own words, with the page they come from.
+Apart from Bonatti's 1676 text, the books the app reads are not part of this repository and must not
+be added to it. The rules in `app/js` are written in our own words, with the page they come from.
 
 ## Swiss Ephemeris notice
 

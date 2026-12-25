@@ -19,6 +19,8 @@ const ROOM = {
   4: 'the oldest part or the middle of the house, or where the eldest person sleeps', 3: 'near a sibling, a neighbour or in the car', 9: 'with someone you know, away from home', 5: 'a place of leisure or children', 11: 'with a friend, some way off',
   2: 'with your other belongings', 6: 'a work corner, a pet’s place or a sick room', 8: 'among another person’s things', 12: 'somewhere shut away or hidden',
 };
+/** The lowest and the highest house, as Frawley 115 reads them for a building. */
+const LEVEL = { 4: 'the lowest part, such as a basement or the ground floor, or the oldest part', 10: 'the highest part, such as the top floor, or a workplace' };
 const PLACE = {
   fire: 'near heat or a wall: a fireplace, stove, boiler, or metal', earth: 'low down: on or near the floor or ground', air: 'high up: a shelf, the top of furniture, an upper room, near a window', water: 'near water: a kitchen, bathroom, laundry or pipes',
 };
@@ -40,7 +42,8 @@ export function whereLost(chart, thingHouse, thing) {
   const p = P[thing], edge = Math.min(p.degree, 30 - p.degree), out = [];
   out.push({ label: 'Direction', text: direction, refs: ['CA 203 to 204'] });
   out.push({ label: 'Kind of spot', text: `${PLACE[ELEMENTS[elementOf(p.sign)]][0].toUpperCase()}${PLACE[ELEMENTS[elementOf(p.sign)]].slice(1)} (${thing} is in ${SIGNS[p.sign]}, ${ELEMENTS[elementOf(p.sign)]}).`, refs: ['CA 203'] });
-  const host = p.dignity.house; if (host !== thing) out.push({ label: 'Among', text: `${thing} is in a sign of ${host === 'Sun' || host === 'Moon' ? `the ${host}` : host}: ${AMONG[host]}.`, refs: [host === 'Venus' ? 'Frawley 106 to 107' : 'general knowledge'] });
+  // The planet that rules the thing's sign tells what it lies among, its state what those things are like, its own house more of the place (Frawley 106 to 107, 115).
+  const host = p.dignity.house, q = P[host], sun = host === 'Sun' || host === 'Moon' ? `the ${host}` : host; if (host !== thing) out.push({ label: 'Among', text: `${thing} is in a sign of ${sun}: ${AMONG[host]}${q.debility.length || q.combust ? `, and dirty, worn or broken ones, since ${sun} is ${q.debility.length ? `in its ${q.debility[0]}` : 'combust'}` : q.own.some((k) => ['house', 'exaltation'].includes(k)) ? `, and good or well-kept ones, since ${sun} is in dignity` : ''}. ${sun[0].toUpperCase()}${sun.slice(1)} itself is in house ${q.house}, which tells more of the place: ${LEVEL[q.house] ?? ROOM[q.house]}.`, refs: ['Frawley 106 to 107, 115'] });
   out.push({ label: 'Room', text: `${thing} is in house ${p.house}: ${ROOM[p.house]}.`, refs: ['CA 202', 'CA 324'] });
   out.push({ label: 'How far', text: { angular: 'Angular: at home or where you spend your time.', succedent: 'Succedent: not far, but not right at hand.', cadent: 'Cadent: further off, or hard to reach.' }[p.angularity], refs: ['CA 202, 324', 'Houlding 53'] });
   if (edge <= 1.5) out.push({ label: 'Between places', text: `${thing} is on the edge of a sign: look behind something, between two rooms or near a threshold.`, refs: ['CA 203'] });
@@ -49,13 +52,13 @@ export function whereLost(chart, thingHouse, thing) {
 }
 
 // CA 245: parts of the body by house; signs follow the same order from Aries.
-const BODY = ['head and face', 'throat and neck', 'arms, shoulders and hands', 'stomach, breast and lungs', 'back, heart and liver', 'lower belly and bowels', 'bladder, kidneys and reproductive organs', 'spine, groin', 'hips and thighs', 'knees', 'shins and calves', 'feet'];
+export const BODY_BY_SIGN = ['head and face', 'throat and neck', 'arms, shoulders and hands', 'stomach, breast and lungs', 'back, heart and liver', 'lower belly and bowels', 'bladder, kidneys and reproductive organs', 'spine, groin', 'hips and thighs', 'knees', 'shins and calves', 'feet'];
 export function bodyParts(chart, subjectHouse, illnessHouse) {
   const P = chart.planets, H = chart.houses, L = H[illnessHouse].ruler, own = H[subjectHouse].ruler, rel = (h) => ((h - subjectHouse + 12) % 12);
   return [
-    { label: `Sign on the ${illnessHouse === 6 ? '6th' : 'house of illness'}`, text: `${SIGNS[H[illnessHouse].sign]}: ${BODY[H[illnessHouse].sign]}`, refs: ['CA 245'] },
-    { label: `${L}, ruler of the illness`, text: `in ${SIGNS[P[L].sign]}: ${BODY[P[L].sign]}; in house ${P[L].house}: ${BODY[rel(P[L].house)]}`, refs: ['CA 245'] },
-    { label: `${own}, ruler of the person`, text: `in ${SIGNS[P[own].sign]}: ${BODY[P[own].sign]}`, refs: ['CA 245'] },
-    { label: 'Moon', text: `in ${SIGNS[P.Moon.sign]}: ${BODY[P.Moon.sign]}`, refs: ['CA 245'] },
+    { label: `Sign on the ${illnessHouse === 6 ? '6th' : 'house of illness'}`, text: `${SIGNS[H[illnessHouse].sign]}: ${BODY_BY_SIGN[H[illnessHouse].sign]}`, refs: ['CA 245'] },
+    { label: `${L}, ruler of the illness`, text: `in ${SIGNS[P[L].sign]}: ${BODY_BY_SIGN[P[L].sign]}; in house ${P[L].house}: ${BODY_BY_SIGN[rel(P[L].house)]}`, refs: ['CA 245'] },
+    { label: `${own}, ruler of the person`, text: `in ${SIGNS[P[own].sign]}: ${BODY_BY_SIGN[P[own].sign]}`, refs: ['CA 245'] },
+    { label: 'Moon', text: `in ${SIGNS[P.Moon.sign]}: ${BODY_BY_SIGN[P.Moon.sign]}`, refs: ['CA 245'] },
   ];
 }

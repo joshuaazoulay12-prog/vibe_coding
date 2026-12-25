@@ -7,6 +7,13 @@ import { ASPECTS } from './tables.js';
 export const norm360 = (x) => ((x % 360) + 360) % 360;
 export const norm180 = (x) => { const y = norm360(x); return y > 180 ? y - 360 : y; };
 
+const RAD = Math.PI / 180;
+/** Right ascension and declination of a place given by longitude and latitude, for the slant of the ecliptic at that date (without nutation: good to 0.003 of a degree). */
+export function equator(lon, lat, jd) {
+  const slant = (23.4392911 - 0.0130042 * (jd - 2451545) / 36525) * RAD, l = lon * RAD, b = lat * RAD;
+  return { ra: norm360(Math.atan2(Math.sin(l) * Math.cos(slant) - Math.tan(b) * Math.sin(slant), Math.cos(l)) / RAD), dec: Math.asin(Math.sin(b) * Math.cos(slant) + Math.cos(b) * Math.sin(slant) * Math.sin(l)) / RAD };
+}
+
 const STEP = { Moon: 0.2, Mercury: 1, Venus: 1, Sun: 1, Mars: 1, Jupiter: 2, Saturn: 2, Uranus: 4, Neptune: 4, Pluto: 4 };
 const HORIZON_DAYS = 1100; // about three years: longer than any classical planet stays in one sign
 

@@ -21,6 +21,8 @@ export async function saveBook(store, { title, author, lens, pages, style = 'pdf
   const empty = named.filter((p) => !p.t), meta = { title, author, lens: lens || null, short: own, pageStyle: style, pageCount: kept.length, pdfPages: pages.length, characters: kept.reduce((s, p) => s + p.t.length, 0), parts: parts.length, builtIn: false, added: new Date().toISOString(), ...(kind ? { kind } : {}), ...(note ? { note } : {}), ...(left ? { left } : {}), ...(empty.length ? { empty: empty.slice(0, 200).map((p) => pageName({ pageStyle: style }, p)) } : {}) };
   await store.set('books', id, meta); return { ...meta, id };
 }
+/** Bonatti's Considerations come with the app, because the text is free of copyright. `file` is what data/bonatti.json holds. */
+export async function saveFree(store, { book, pages }) { await store.set('parts', `${book.id}-01`, { book: book.id, part: 1, pages }); await store.set('books', book.id, book); return book; }
 /** Takes a book off the shelf with everything that was drawn from it: what a study found, one that was stopped halfway, and its worked charts. */
 export async function removeBook(store, book) {
   await store.remove('books', book.id); for (let i = 1; i <= book.parts; i++) await store.remove('parts', `${book.id}-${two(i)}`);
@@ -29,7 +31,7 @@ export async function removeBook(store, book) {
 
 /** The whole library, loaded once and kept in memory while the page is open. */
 export function createLibrary(store) {
-  const cache = new Map(), order = ['lilly', 'frawley', 'warnock', 'houlding'];
+  const cache = new Map(), order = ['lilly', 'frawley', 'warnock', 'houlding', 'bonatti'];
   const rank = (b) => (order.includes(b.id) ? order.indexOf(b.id) : 10), sorted = (books) => [...books].sort((a, b) => rank(a) - rank(b) || String(a.added ?? '').localeCompare(String(b.added ?? '')));
   return {
     sorted,

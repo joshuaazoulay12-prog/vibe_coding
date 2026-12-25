@@ -67,7 +67,7 @@ test('every question, lens and chart: clean sentences, sources named, nothing co
 
 test('a full judgement and its fact sheet for every kind of question', () => {
   for (const [i, topic] of TOPICS.entries()) {
-    const moment = MOMENTS[i % MOMENTS.length], r = judge(eph, moment, topic.id, context(topic, i)); assert.ok(['yes', 'no', 'unclear'].includes(r.answer)); assert.equal(r.lenses.filter((l) => l.counted).length, 4); assert.ok(r.agreement > 0 && r.agreement <= 1);
+    const moment = MOMENTS[i % MOMENTS.length], r = judge(eph, moment, topic.id, context(topic, i)); assert.ok(['yes', 'no', 'unclear'].includes(r.answer)); assert.deepEqual(r.lenses.filter((l) => l.counted).map((l) => l.id ?? l.school.id), ['lilly', 'frawley', 'warnock', 'houlding', 'bonatti']); assert.ok(r.agreement > 0 && r.agreement <= 1);
     const sheet = factSheet(r, { question: 'A question?', background: '', whenText: 'then', placeText: 'there', lat: moment.lat, lon: moment.lon, zone: 0 }); assert.doesNotMatch(sheet, /undefined|NaN|\[object/, topic.id); assert.ok(new TextEncoder().encode(sheet).length < 24000, `${topic.id}: the sheet is too long`);
   }
 });
@@ -76,9 +76,9 @@ test('remarks of every counted lens are kept, the leading lens first', () => {
   for (const id of ['lost', 'person', 'health', 'love_will']) { const r = judge(eph, MOMENTS[1], id), kept = new Map(r.extra.notes.map((x) => [x.label, x.text])); for (const l of r.lenses.filter((x) => x.counted)) for (const x of l.extra.notes) assert.ok(kept.has(x.label), `${id}: "${x.label}" is missing`); for (const x of r.lead.extra.notes) assert.equal(kept.get(x.label), x.text); }
 });
 
-test('Lilly\u2019s own rules: each name exists, each kind of question exists, Frawley\u2019s lens goes without', () => {
+test('Lilly\u2019s own rules: each name exists, each kind of question exists, the lenses of Frawley and Lavoie go without', () => {
   for (const id of Object.keys(WHICH)) assert.ok(topicById(id), `${id} is no kind of question`);
-  assert.equal(typeof lillyRules, 'function'); for (const s of SCHOOLS) assert.equal(s.uses.lilly, s.id !== 'frawley', s.id);
+  assert.equal(typeof lillyRules, 'function'); for (const s of SCHOOLS) assert.equal(s.uses.lilly, !['frawley', 'lavoie'].includes(s.id), s.id);
   const seen = { lilly: new Set(), frawley: new Set() }; each(Object.keys(WHICH), ({ topic, school, testimonies, extra }) => { for (const x of [...testimonies.map((t) => t.id), ...extra.notes.map((t) => t.label)]) seen[school.id]?.add(`${topic.id} ${x}`); });
   // An omen (a dream, a curse) is judged by Lilly's rules alone, so there every lens uses them.
   for (const id of Object.keys(WHICH)) if (topicById(id).mode !== 'omen') assert.ok([...seen.lilly].some((x) => x.startsWith(`${id} `) && !seen.frawley.has(x)), `${id}: Lilly\u2019s lens adds nothing`);
@@ -94,7 +94,7 @@ test('a fortune that rules the 8th is no helper of the sick', () => {
 
 test('a planet that gets there first cuts the meeting off, unless the planet it keeps away rules it', () => {
   const meets = { 'Mars|Saturn': { aspect: 'square', days: 5 }, 'Mars|Venus': { aspect: 'trine', days: 3 }, 'Moon|Mars': { aspect: 'conjunction', days: 1 }, 'Mercury|Mars': { aspect: 'conjunction', days: 12 } };
-  const sky = { contacts: (a, b) => ({ past: [], future: [meets[`${a}|${b}`] ?? meets[`${b}|${a}`]].filter(Boolean) }) }, fake = (ruler = {}) => ({ sky, planets: Object.fromEntries(['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'].map((p) => [p, { dignity: { house: ruler[p] ?? 'Jupiter' } }])), reception: () => ({ by: [], against: [] }) });
+  const sky = { contacts: (a, b) => ({ past: [], future: [meets[`${a}|${b}`] ?? meets[`${b}|${a}`]].filter(Boolean) }) }, fake = (ruler = {}) => ({ sky, bodies: ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'], planets: Object.fromEntries(['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'].map((p) => [p, { dignity: { house: ruler[p] ?? 'Jupiter' } }])), reception: () => ({ by: [], against: [] }) });
   const met = (chart, pushes) => Object.fromEntries(interference(chart, 'Mars', 'Sun', 10, pushes).map((x) => [x.by, Math.round(x.power * 100) / 100])); assert.deepEqual(met(fake()), { Saturn: 1, Venus: 0.7, Moon: 0.15 }, 'later contacts do not count, and the Moon hardly does');
   assert.deepEqual(met(fake({ Saturn: 'Sun' })), { Venus: 0.7, Moon: 0.15, Saturn: 0.1 }); assert.deepEqual(met(fake(), true), { Saturn: 0.5, Venus: 0.35, Moon: 0.08 }, 'where only the time is asked it delays');
 });

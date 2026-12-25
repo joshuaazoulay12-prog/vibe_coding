@@ -9,6 +9,8 @@ import { SCHOOLS } from './schools.js';
 import { SIDES, topicById, turned } from './topics.js';
 import * as X from './paths.js';
 import { lillyRules } from './lilly.js';
+import { WELL, bonattiRules } from './bonatti.js';
+import { struck } from './lunations.js';
 import { takesDeadline } from './deadline.js';
 import { aboutSelf, aboutSides, aboutThem, answerWords, inUnits, nameOf, sideNames, sideWords } from './voice.js';
 
@@ -29,7 +31,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 /** Essential condition of a planet on a small scale, about -3 to +3. */
 /** "Sun" and "Moon" take an article in a sentence. */
-export const article = (text) => String(text).replace(/\b([Tt]he )?(Sun|Moon)\b/g, (all, the, name, at, whole) => (the ? all : `${at === 0 || /[.?!] $/.test(whole.slice(0, at)) ? 'The' : 'the'} ${name}`));
+export const article = (text) => String(text).replace(/\b([Tt]he |New |Full )?(Sun|Moon)\b/g, (all, the, name, at, whole) => (the ? all : `${at === 0 || /[.?!] $/.test(whole.slice(0, at)) ? 'The' : 'the'} ${name}`));
 
 export const worth = (p) => (p.own.includes('house') ? 3 : p.own.includes('exaltation') ? 2.7
   : p.debility.length ? (p.own.length ? -1.8 : -3) : p.own.includes('triplicity') ? 1.5 : p.own.includes('term') ? 0.6 : p.own.includes('face') ? 0.2 : -0.8);
@@ -61,6 +63,7 @@ export function judgeChart(chart, topic, ctx = {}) {
   const A = lord(Q), B = lord(H);
   const moonAllowed = !['health', 'survive'].includes(topic.mode) || uses.moonInHealth;
   const moonHelps = moonAllowed && A !== 'Moon' && B !== 'Moon';
+  const listed = uses.bonatti && WELL.includes(topic.mode); // his list of the Moon's afflictions counts these once: see bonatti.js
 
   const role = {}; const addRole = (p, r) => { (role[p] ??= []).includes(r) || role[p].push(r); };
   addRole(A, names ? names[0] : topic.siege ? 'the attackers' : topic.mode === 'contest' && subject === 1 ? 'your side' : who);
@@ -165,14 +168,15 @@ export function judgeChart(chart, topic, ctx = {}) {
 
   function voidMoon(points = -4) {
     if (!moonAllowed || !chart.moon.voidOfCourse) return;
+    if (uses.fortuneMoon && X.moonToFortune(chart)) return; // Barclay: not void while she still meets the Part of Fortune
     const kind = VOID_OK.includes(P.Moon.sign);
     say('moon.void', 'Moon', kind ? points * 0.35 : points, `The Moon is void of course: it completes no aspect before leaving ${SIGNS[P.Moon.sign]}${kind ? ', though in this sign it still performs somewhat' : ''}.`, ['CA 112, 122, 299', 'Frawley 35', 'Warnock 50, 95']);
   }
   function nextMoon(scale = 1) {
     const e = chart.moon.next;
-    if (own && moonAllowed && burnt(P.Moon)) say('moon.combust', 'Moon', -1.8 * scale, `The Moon is combust${P.Moon.towardSun ? ' and still closing on the Sun' : ''}: no affliction hurts her more.`, ['CA 301']);
-    if (own && moonAllowed && e && P[e.b].debility.includes('fall')) say('moon.toFallen', 'Moon', -1 * scale, `The Moon applies to ${n(e.b)}, which is in its fall: trouble and delay.`, ['CA 299']);
-    if (own && moonAllowed && P.Moon.sign === 9 && topic.mode !== 'keep') say('moon.capricorn', 'Moon', -0.8 * scale, 'The Moon is in Capricorn, opposite her own sign.', ['CA 301']);
+    if (own && !listed && moonAllowed && burnt(P.Moon)) say('moon.combust', 'Moon', -1.8 * scale, `The Moon is combust${P.Moon.towardSun ? ' and still closing on the Sun' : ''}: no affliction hurts her more.`, ['CA 301']);
+    if (own && !listed && moonAllowed && e && P[e.b].debility.includes('fall')) say('moon.toFallen', 'Moon', -1 * scale, `The Moon applies to ${n(e.b)}, which is in its fall: trouble and delay.`, ['CA 299']);
+    if (own && !listed && moonAllowed && P.Moon.sign === 9 && topic.mode !== 'keep') say('moon.capricorn', 'Moon', -0.8 * scale, 'The Moon is in Capricorn, opposite her own sign.', ['CA 301']);
     if (!moonAllowed || !e || !uses.strictures && scale < 1) return;
     const other = e.b, r = chart.reception('Moon', other), received = r.by.some((k) => k !== 'face');
     if (other === A || other === B) return;
@@ -206,7 +210,7 @@ export function judgeChart(chart, topic, ctx = {}) {
     if (p.retrograde) say(`${tag}.retrograde`, 'Condition', -1 * s, `${n(name)} is retrograde.`, ['CA 299']);
     if (own) {
       if (!p.retrograde && p.stationary?.turns === 'retrograde') say(`${tag}.station`, 'Condition', -0.7 * s, `${n(name)} is in its first station, about to turn back.`, ['CA 299']);
-      if (name === 'Moon' && p.slow) say('moon.slow', 'Condition', -0.5 * s, `${n(name)} moves less than 13\u00B010\u2032 a day, which Lilly treats much like retrograde motion.`, ['CA 80']);
+      if (name === 'Moon' && p.slow && !listed) say('moon.slow', 'Condition', -0.5 * s, `${n(name)} moves less than 13\u00B010\u2032 a day, which Lilly treats much like retrograde motion.`, ['CA 80']);
       if (name !== 'Sun' && p.sunDistance >= 175) say(`${tag}.oppositeSun`, 'Condition', -2 * s, `${n(name)} stands opposite the Sun: it can bring nothing to completion.`, ['CA 300']);
       if (withTail(name) && !(p.angularity === 'angular' && w >= 1.5)) say(`${tag}.southNode`, 'Condition', -1.5 * s, `${n(name)} is with the South Node: hindrance and damage.`, ['CA 83, 301']);
     }
@@ -516,7 +520,7 @@ export function judgeChart(chart, topic, ctx = {}) {
       const L8 = lord(h(8)); if (T !== A && L8 !== A && P[L8].house === Q) say('lost.lord8', 'House', 1.5, `${L8}, ruler of the 8th, is in the 1st.`, ['CA 356']);
       voidMoon(-1);
       if (topic.animal) { const D = lord(turned(H, 8)), d = D !== T ? heading(T, D) : null; if (d?.inOrb && D !== A) say('animal.death', 'Perfection', -4, `${n(T)} applies to ${D}, ruler of its house of death, by ${d.aspect}.`, ['CA 324 to 325', 'Frawley 97, 103']); for (const o of BENEFIC) { const e = T === o ? null : heading(T, o); if (e?.inOrb) say('animal.fortune', 'Perfection', 1.5, `${n(T)} applies to ${o}.`, ['CA 325']); } if ([2, 5, 11].includes(p.house)) say('animal.goodHouse', 'House', 1, `${n(T)} is in ${inHouse(T)}.`, ['CA 325']); }
-      const t = theft(T); remark(topic.theft ? 'Was it stolen?' : 'Lost or stolen?', `${t.likely ? 'The chart leans toward theft' : 'The chart does not make theft likely'}${t.signs.length ? `: ${t.signs.join('; ')}` : ''}.`, ['CA 321 to 322, 331 to 333']);
+      const t = theft(T); extra.theft = !!topic.theft || t.likely; remark(topic.theft ? 'Was it stolen?' : 'Lost or stolen?', `${t.likely ? 'The chart leans toward theft' : 'The chart does not make theft likely'}${t.signs.length ? `: ${t.signs.join('; ')}` : ''}.`, ['CA 321 to 322, 331 to 333']);
     },
 
     pregnant() {
@@ -729,7 +733,7 @@ export function judgeChart(chart, topic, ctx = {}) {
   /** Signs that the thing was taken rather than mislaid (CA 322, 331 to 333). */
   function theft(T) {
     const signs = [], thief = lord(h(7)); let v = 0;
-    const strangers = CLASSICAL.filter((p) => P[p].angularity === 'angular' && P[p].peregrine && !P[p].debility.length && ![A, T].includes(p));
+    const strangers = CLASSICAL.filter((p) => P[p].angularity === 'angular' && P[p].peregrine && ![A, T].includes(p)); // no dignity at all, as he defines it there
     if (strangers.length) { v += 1; signs.push(`${list(strangers)} peregrine in an angle (CA 331)`); }
     if (thief !== A && thief !== T) { for (const [t, label] of [[T, 'the object'], [A, 'you'], ['Moon', 'the Moon']]) { if (t === thief) continue; const x = chart.aspects.find((y) => y.inSign && ((y.a === t && y.b === thief) || (y.b === t && y.a === thief)) && ['conjunction', 'square', 'opposition'].includes(y.aspect)); if (x) { v += 1; signs.push(`${thief}, ruler of the 7th, in ${x.aspect} with ${label} (CA 322)`); } } if (P[thief].house === Q) { v += 1; signs.push(`${thief}, ruler of the 7th, in the 1st: someone of the household (CA 331)`); } }
     const parted = X.neighbours(chart, A).last; if (parted?.with === 'Jupiter' || parted?.with === T) { v -= 1; signs.push(`your ruler last left ${parted.with}: you laid it down and forgot it (CA 333)`); }
@@ -738,8 +742,9 @@ export function judgeChart(chart, topic, ctx = {}) {
   }
 
   methods[topic.mode]();
-  standsInTheWay();
-  if (own || topic.mode === 'omen') lillyRules({ chart, P, A, B, Q, H, h, lord, subject, topic, ctx, uses, say, remark, n, addRole, heading, major, worth, worthWords, burnt, nearCusp, occupants, nodeIn, inHouse, ord, span, list, moonHelps, moonAllowed, role, withTail, slowRising, self, who, path: timingPath });
+  standsInTheWay(); goBetween();
+  if ((own && uses.kinds !== false) || topic.mode === 'omen') lillyRules({ chart, P, A, B, Q, H, h, lord, subject, topic, ctx, uses, say, remark, n, addRole, heading, major, worth, worthWords, burnt, nearCusp, occupants, nodeIn, inHouse, ord, span, list, moonHelps, moonAllowed, role, withTail, slowRising, self, who, path: timingPath });
+  if (uses.bonatti) bonattiRules({ chart, P, A, B, Q, H, topic, say, remark, n, list, moonAllowed, path: timingPath }); else if (own && WELL.includes(topic.mode)) eclipse();
   // A time limit in the question: compare it with the soonest reading of the degrees (Frawley 32, 95).
   const pace = timingPath?.travel !== undefined && timingPath.kind !== 'separated' ? X.timing(chart, timingPath, topic.units) : null;
   if (ctx.limitDays && pace && takesDeadline(topic)) {
@@ -754,6 +759,19 @@ export function judgeChart(chart, topic, ctx = {}) {
       const d = a === b ? null : heading(a, b), x = d?.blockers.find((y) => y.power >= 0.35 && y.by !== A && y.by !== B); if (!x) continue;
       const own = chart.houses.slice(1).filter((c) => c.ruler === x.by).map((c) => ((c.number - subject + 12) % 12) + 1), at = ((P[x.by].house - subject + 12) % 12) + 1;
       remark('Who or what comes between', `${x.by} reaches ${n(x.to)} by ${x.aspect} in ${span(x.days)}, before ${n(a)} and ${n(b)} can meet.${own.length ? ` It rules the ${list(own.map(ord))} house${own.length > 1 ? 's' : ''} (${own.map((k) => HOUSE_MEANING[k]).join('; ')})` : ' It rules no house cusp'} and stands in the ${ord(at)} (${HOUSE_MEANING[at]}). Look there for the person or the cause.`, ['CA 301', 'Frawley 117']); return;
+    }
+  }
+
+  /** Whoever carries or collects the light is a person or thing of the houses that planet rules (Bonatti 66 to 67). */
+  function goBetween() {
+    const t = timingPath; if (!t?.via || t.spoiled || [A, B].includes(t.via)) return; const own = chart.houses.slice(1).filter((c) => c.ruler === t.via).map((c) => ((c.number - subject + 12) % 12) + 1);
+    remark('The go-between', `${t.via} joins the two sides.${own.length ? ` It rules the ${list(own.map(ord))} house${own.length > 1 ? 's' : ''} (${own.map((k) => HOUSE_MEANING[k]).join('; ')})` : ' It rules no house cusp'} and stands in the ${ord(((P[t.via].house - subject + 12) % 12) + 1)}: look there for the person, or the thing, that brings it about.`, ['Bonatti 66 to 67', 'Houlding 141']);
+  }
+  /** An eclipse at hand on the Ascendant or on a main ruler (CA 266, 301). The books give no span of time: a hundred days either side is this app's reading, and three degrees its measure of "the place". */
+  function eclipse() {
+    for (const [name, lon] of [['the Ascendant', chart.asc], [n(A), P[A].lon], [n(B), P[B].lon]]) {
+      const e = struck(chart, lon, 3); if (!e) continue;
+      say('eclipse.strikes', 'Nature', -1.5, `The ${e.type} ${e.days < 0 ? `${Math.round(-e.days)} days before` : `${Math.round(e.days)} days after`} the question falls ${e.orb.toFixed(1)}\u00B0 from ${name}: harm when it is least expected, even if all looks fair.`, ['CA 301', topic.mode === 'health' || topic.mode === 'survive' ? 'CA 266' : 'Bonatti 52']); return;
     }
   }
 
@@ -791,13 +809,13 @@ export function cautions(chart, topic, { A, Q, H, uses }) {
   if (deg >= 27) add('late', 0.12, `${deg.toFixed(1)}\u00B0 is rising: the matter is already settled, or you have asked elsewhere.`, ['CA 122, 298']);
   if (P.Moon.degree >= 27) add('moonLate', 0.05, 'The Moon is in the last degrees of its sign.', ['CA 122']);
   if (chart.moon.viaCombusta) add('viaCombusta', 0.06, 'The Moon is in the via combusta, 15\u00B0 Libra to 15\u00B0 Scorpio.', ['CA 122', 'Houlding 142', 'Frawley 66, 83']);
-  if (chart.moon.voidOfCourse && !VOID_OK.includes(P.Moon.sign)) add('void', 0.08, 'The Moon is void of course.', ['CA 122']);
+  if (chart.moon.voidOfCourse && !VOID_OK.includes(P.Moon.sign) && !(uses.fortuneMoon && X.moonToFortune(chart))) add('void', 0.08, 'The Moon is void of course.', ['CA 122']);
   if (P.Saturn.house === 1) add('saturn1', P.Saturn.retrograde ? 0.1 : 0.06, `Saturn${P.Saturn.retrograde ? ', retrograde,' : ''} is in the 1st: the matter seldom comes to good.`, ['CA 123']);
   if (P.Saturn.house === 7 && !seventh) add('saturn7', 0.08, 'Saturn is in the 7th: the judgement itself may go wrong.', ['CA 123']);
   if (!seventh) { const s = P[chart.houses[7].ruler]; if (s.retrograde || s.debility.length || s.combust) add('lord7', 0.06, `${s.name}, ruler of the 7th and of the astrologer, is ${s.retrograde ? 'retrograde' : s.combust ? 'combust' : worthWords(s)}: take extra care.`, ['CA 122 to 123', 'Houlding 77 to 78']); }
   if (P[A].combust) add('lord1Combust', 0.08, `${A}, ruler of the ${ord(Q)}, is combust.`, ['CA 123']);
   if (uses.hour && chart.hour) {
-    const L = chart.houses[1].ruler, r = chart.hour.ruler, a = PLANET_NATURE[r], b = PLANET_NATURE[L];
+    const L = chart.houses[1].ruler, r = chart.hour.ruler, a = PLANET_NATURE[r], b = PLANET_NATURE[L] ?? {};
     const trip = chart.triplicityAt(chart.houses[1].lon).includes(r);
     const how = r === L ? `also rules the Ascendant` : trip ? `rules the triplicity of ${SIGNS[chart.houses[1].sign]}` : a.heat === b.heat && a.moist === b.moist ? `shares the nature of ${L}` : null;
     if (!how) add('hour', 0.07, `The hour of ${r === 'Sun' || r === 'Moon' ? `the ${r}` : r} does not agree with ${SIGNS[chart.houses[1].sign]} rising: not radical by the planetary hour.`, ['CA 121, 298', 'Warnock 12']);
@@ -824,13 +842,14 @@ export function judge(eph, moment, topicId, ctx = {}, { countedOnly = false } = 
   }
   const joined = [...merged.values()].map(({ wordings, ...m }) => ({ ...[...wordings.values()].reduce((a, b) => (Math.abs(b.points) > Math.abs(a.points) ? b : a)).t, ...m }));
   const cautionMap = new Map(); for (const l of counted) for (const c of l.cautions) { const m = cautionMap.get(c.id) ?? { ...c, schools: [] }; m.schools.push(l.school.id); cautionMap.set(c.id, m); }
-  const lead = counted.reduce((a, b) => (Math.sign(b.score) === Math.sign(score) && (Math.sign(a.score) !== Math.sign(score) || Math.abs(b.score) > Math.abs(a.score)) ? b : a));
+  // The fact sheet, the figure and the tables follow one lens. One with the modern rulers is never that one: the books' tables have no place for them.
+  const lead = counted.filter((l) => l.chart.opts.rulers !== 'modern').reduce((a, b) => (Math.sign(b.score) === Math.sign(score) && (Math.sign(a.score) !== Math.sign(score) || Math.abs(b.score) > Math.abs(a.score)) ? b : a));
   // Remarks that do not vote: those of the leading lens first, then any the others add.
   const told = new Set(joined.map((t) => t.text)), notes = new Map(); for (const l of [lead, ...counted.filter((x) => x !== lead)]) for (const r of l.extra.notes) if (!notes.has(r.label) && !told.has(r.text)) notes.set(r.label, r);
   return {
     topic: { ...topic, ...answerWords(topic, ctx), sides: sideWords(topic, ctx), asked: ctx.asked }, score, answer: Math.abs(score) < 0.75 ? 'unclear' : score > 0 ? 'yes' : 'no', lenses, lead,
     agreement: counted.filter((l) => Math.sign(l.score) === Math.sign(score)).length / counted.length,
     testimonies: joined.sort((a, b) => Math.abs(b.points) - Math.abs(a.points)), cautions: [...cautionMap.values()],
-    timing: lead.timing, timings: lead.timings, significators: lead.significators, extra: { notes: [...notes.values()] }, sky,
+    timing: lead.timing, timings: lead.timings, significators: lead.significators, extra: { notes: [...notes.values()], theft: !!lead.extra.theft }, sky,
   };
 }

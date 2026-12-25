@@ -1,11 +1,11 @@
 // Every part of the chart, one by one, so that nothing is passed over: seven planets, three outer planets, two nodes, twelve houses,
 // every lot, every star contact, every aspect, antiscion and mutual reception, the Moon's last and next steps, the planetary hour,
-// the cautions, the measures of time and the exactness of the clock. Claude must say of each what it means for the question; for a
-// chart that has not been read yet the app's own rules speak in its place.
+// the cautions, the measures of time, the exactness of the clock and the finer points group by group. Claude must say of each what it
+// means for the question; for a chart that has not been read yet the app's own rules speak in its place.
 import { CLASSICAL, HOUSE_MEANING, OUTER } from './tables.js';
 
 const ord = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
-export const GROUPS = ['The seven planets', 'Outer planets and nodes', 'The twelve houses', 'Aspects', 'Antiscia', 'Receptions', 'The Moon\u2019s path', 'Lots', 'Fixed stars', 'Hour, warnings, time and clock'];
+export const GROUPS = ['The seven planets', 'Outer planets and nodes', 'The twelve houses', 'Aspects', 'Antiscia', 'Receptions', 'The Moon\u2019s path', 'Lots', 'Fixed stars', 'Hour, warnings, time and clock', 'Finer points'];
 /** Two planets named in any order. */
 const pairOf = (x) => x.about.filter((a) => /^[A-Z][a-z]+$/.test(a)).slice(0, 2);
 
@@ -31,6 +31,8 @@ export function checklist(rows, result) {
   of('star').forEach((x, i) => add(8, `S${i + 1}`, x.text.split(' (')[0], [x], [], rules.filter((r) => /\bstar\b/i.test(r.text) && r.text.includes(x.text.split(' with ')[1]?.split(' (')[0] ?? '\u0000'))));
   if (of('hour').length) add(9, 'hour', 'Planetary hour', of('hour'), [], rules.filter((r) => /\bhour of\b|planetary hour/i.test(r.text)));
   add(9, 'cautions', 'Warnings before judgement', of('caution')); if (of('time').length) add(9, 'time', 'Measures of time', of('time')); if (of('clock').length) add(9, 'clock', 'If the clock were a little off', of('clock')); if (of('describe').length) add(9, 'describe', 'What the signs describe', of('describe'));
+  // A finer group is one part of the list, and its own lines say what the books find there.
+  const finer = of('finer'); for (const id of new Set(finer.map((x) => x.group))) { const own = finer.filter((x) => x.group === id); items.push({ id: `P-${id}`, group: GROUPS[10], name: own[0].name, fact: '', facts: own.map((x) => x.id).slice(0, 20), rules: own.map((x) => x.text) }); }
   return items;
 }
 /** The list cut into requests of about the same size. */

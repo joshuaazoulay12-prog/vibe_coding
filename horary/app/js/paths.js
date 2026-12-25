@@ -2,7 +2,7 @@
 // the way (CA 110 to 113), and when it happens. Every date comes from the real ephemeris.
 import { MAJOR } from './chart.js';
 import { norm180 } from './sky.js';
-import { ASPECTS, CHALDEAN, CLASSICAL, EXALTATION, ORBS, RULER, modeOf } from './tables.js';
+import { ASPECTS, CHALDEAN, EXALTATION, ORBS, RULER, modeOf } from './tables.js';
 
 const ANGLE = Object.fromEntries(ASPECTS.map((a) => [a.name, a.angle]));
 export const isMajor = (e) => e.aspect in ANGLE;
@@ -11,7 +11,7 @@ export const lighter = (a, b) => CHALDEAN.indexOf(a) > CHALDEAN.indexOf(b);
 const strong = (r) => r.by.some((k) => MAJOR.includes(k));
 
 /** Half the sum of two planets' orbs: the distance at which their light meets (CA 107). */
-export const reach = (chart, a, b) => (ORBS[chart.opts.orbs][a] + ORBS[chart.opts.orbs][b]) / 2;
+export const reach = (chart, a, b) => ((ORBS[chart.opts.orbs][a] ?? 4) + (ORBS[chart.opts.orbs][b] ?? 4)) / 2;
 
 function measure(chart, a, b, e) {
   const P = chart.planets;
@@ -33,7 +33,7 @@ function measure(chart, a, b, e) {
  */
 export function interference(chart, a, b, days, pushes = false) {
   const list = [];
-  for (const c of CLASSICAL) {
+  for (const c of chart.bodies) {
     if (c === a || c === b) continue;
     for (const to of [a, b]) {
       const e = chart.sky.contacts(to, c).future.find((x) => isMajor(x) && x.days < days - 1e-4);
@@ -71,7 +71,7 @@ export function refrained(chart, a, b) {
 /** The last and next aspect of a planet with any other classical planet, inside its present sign. */
 export function neighbours(chart, t) {
   let last = null, next = null;
-  for (const c of CLASSICAL) {
+  for (const c of chart.bodies) {
     if (c === t) continue;
     const { past, future } = chart.sky.contacts(t, c), p = past.find(isMajor), f = future.find(isMajor);
     if (p && (!last || p.days > last.days)) last = { ...p, with: c };
@@ -83,7 +83,7 @@ export function neighbours(chart, t) {
 /** A lighter planet leaves one significator and next reaches the other (CA 111, 125; Frawley 134). */
 export function translations(chart, a, b) {
   const found = [];
-  for (const t of CLASSICAL) {
+  for (const t of chart.bodies) {
     if (t === a || t === b || !lighter(t, a) || !lighter(t, b)) continue;
     const { last, next } = neighbours(chart, t);
     if (!last || !next) continue;
@@ -108,7 +108,7 @@ export function carried(chart, a, b) {
 /** One of them applies kindly to a third planet that is in strong mutual reception with the other (CA 457). */
 export function bridge(chart, a, b) {
   const found = [];
-  for (const c of CLASSICAL) for (const [from, to] of [[a, b], [b, a]]) {
+  for (const c of chart.bodies) for (const [from, to] of [[a, b], [b, a]]) {
     if (c === a || c === b || !mutualReception(chart, c, to)?.strong) continue;
     const d = direct(chart, from, c); if (!d || !d.inOrb || d.turns || isHard(d.aspect) || d.blockers.some((x) => x.power >= 0.35)) continue;
     found.push({ ...d, kind: 'bridge', via: c, from, to });
@@ -119,7 +119,7 @@ export function bridge(chart, a, b) {
 /** Both now apply, within orb, to one heavier planet that both receive (CA 126; Frawley 18 omits the reception). */
 export function collections(chart, a, b) {
   const found = [];
-  for (const c of CLASSICAL) {
+  for (const c of chart.bodies) {
     if (c === a || c === b || !lighter(a, c) || !lighter(b, c)) continue;
     const x = direct(chart, a, c), y = direct(chart, b, c);
     if (!x || !y || x.turns || y.turns || !x.inOrb || !y.inOrb) continue;
@@ -150,6 +150,17 @@ export function mutualReception(chart, a, b) {
   const x = chart.reception(a, b), y = chart.reception(b, a);
   if (!x.by.length || !y.by.length) return null;
   return { a, b, aBy: x.by, bBy: y.by, strong: strong(x) && strong(y), some: strong(x) || strong(y) };
+}
+
+/** The Moon's next aspect to the Part of Fortune before she leaves her sign. Barclay does not call a Moon void that still makes one. */
+export function moonToFortune(chart) {
+  const { sky, planets: { Moon }, jd } = chart, lot = chart.lot('Fortune').lon, until = sky.exitOf('Moon'), found = [];
+  for (const { name, angle } of ASPECTS) for (const at of new Set([angle, (360 - angle) % 360])) {
+    const ahead = ((lot + at - Moon.lon) % 360 + 360) % 360; if (Moon.degree + ahead >= 30) continue;
+    let t = jd + ahead / Moon.speed; for (let i = 0; i < 6; i++) t -= norm180(sky.lon('Moon', t) - lot - at) / sky.speed('Moon', t);
+    if (t > jd && t < until) found.push({ aspect: name, jd: t, days: t - jd });
+  }
+  return found.sort((x, y) => x.jd - y.jd)[0] ?? null;
 }
 
 /** Closest antiscion or contrantiscion still to come within the present signs (or in orb now). */

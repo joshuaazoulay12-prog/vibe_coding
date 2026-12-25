@@ -2,7 +2,7 @@
 import { BODY } from './ephemeris.js';
 import { createSky, norm180, norm360 } from './sky.js';
 import {
-  ASPECTS, CHALDEAN, CLASSICAL, ELEMENT, EXALTATION, FACES, HOUSE_ANGULARITY, HOUSE_JOY, HOUSE_SCORE, MEAN_MOTION, ORBS,
+  ASPECTS, CHALDEAN, CLASSICAL, ELEMENT, EXALTATION, FACES, HOUSE_ANGULARITY, HOUSE_JOY, HOUSE_SCORE, MEAN_MOTION, MODERN_RULER, ORBS,
   OUTER, PLANET_NATURE, RULER, SIGNS, STARS, TERMS, TRIPLICITY, elementOf, isMasculine, modeOf,
 } from './tables.js';
 
@@ -10,7 +10,7 @@ import {
 export const FIXED = Object.freeze({ houseSystem: 'R', terms: 'Ptolemy', zodiac: 'tropical' });
 export const FIXED_WORDS = 'Regiomontanus houses, Ptolemy\u2019s terms, tropical zodiac';
 export const DEFAULTS = {
-  ...FIXED, node: 'true', triplicity: 'lilly', orbs: 'lillyWide',
+  ...FIXED, node: 'true', rulers: 'traditional', triplicity: 'lilly', orbs: 'lillyWide',
   fiveDegree: 5, fiveDegreeSameSign: true, combust: 8.5, beams: 17, cazimi: 17 / 60, fortune: 'lilly',
 };
 
@@ -29,18 +29,21 @@ export const formatPosition = (lon, seconds = false) => {
 export const antiscion = (lon) => norm360(180 - lon);
 
 const fallOf = (sign) => EXALTATION[(sign + 6) % 12];
-const detrimentOf = (sign) => RULER[(sign + 6) % 12];
+const rulerOf = (sign, opts) => (opts.rulers === 'modern' && MODERN_RULER[sign]) || RULER[sign];
+const detrimentOf = (sign, opts) => rulerOf((sign + 6) % 12, opts);
+/** The planets that rule and are judged: the seven, or all ten for a method that gives three signs to the modern ones. */
+const rulersOf = (opts) => (opts.rulers === 'modern' ? [...CLASSICAL, ...OUTER] : CLASSICAL);
 
 /** Every planet holding a dignity (or debility) at a longitude. */
 export function dignitiesAt(lon, isDay, opts) {
   const { sign, degree } = place(lon);
   const trip = TRIPLICITY[opts.triplicity][elementOf(sign)];
   return {
-    house: RULER[sign], exaltation: EXALTATION[sign],
+    house: rulerOf(sign, opts), exaltation: EXALTATION[sign],
     triplicity: trip[isDay ? 0 : 1], triplicityAll: trip,
     term: TERMS[sign].find(([, end]) => degree < end)[0],
     face: FACES[sign][Math.min(2, Math.floor(degree / 10))],
-    detriment: detrimentOf(sign), fall: fallOf(sign),
+    detriment: detrimentOf(sign, opts), fall: fallOf(sign),
   };
 }
 
@@ -58,8 +61,11 @@ export function holds(planet, lon, isDay, opts) {
   return out;
 }
 
+/** What a planet's dignities at a longitude are worth together. */
+export const pointsAt = (planet, lon, isDay, opts) => holds(planet, lon, isDay, opts).reduce((s, k) => s + POINTS[k], 0);
+
 export function almuten(lon, isDay, opts) {
-  const scores = CLASSICAL.map((p) => [p, holds(p, lon, isDay, opts).reduce((s, k) => s + POINTS[k], 0)]);
+  const scores = rulersOf(opts).map((p) => [p, pointsAt(p, lon, isDay, opts)]);
   const best = Math.max(...scores.map((s) => s[1]));
   return scores.filter((s) => s[1] === best).map((s) => s[0]);
 }
@@ -118,7 +124,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
   const opts = { ...DEFAULTS, ...options, ...FIXED };
   const sky = shared?.jd0 === jd ? shared : createSky(eph, jd);
   const h = eph.houses(jd, lat, lon, FIXED.houseSystem);
-  const cusps = h.cusps;
+  const cusps = h.cusps, bodies = rulersOf(opts);
   const sunLon = sky.lon('Sun', jd);
   // Day chart: the Sun stands on the southern side of the Ascendant-Descendant axis.
   const isDay = norm360(sunLon - h.asc) >= 180;
@@ -136,10 +142,10 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
   const node = (name, l) => ({ name, ...place(l), speed: nodeRaw.lonSpeed, retrograde: nodeRaw.lonSpeed < 0, ...houseOf(l, cusps, opts), antiscion: antiscion(l) });
   const nodes = { NorthNode: node('NorthNode', nodeRaw.lon), SouthNode: node('SouthNode', nodeRaw.lon + 180) };
 
-  for (const name of CLASSICAL) Object.assign(planets[name], condition(name));
+  for (const name of bodies) Object.assign(planets[name], condition(name));
 
   function condition(name) {
-    const p = planets[name], nature = PLANET_NATURE[name];
+    const p = planets[name], nature = PLANET_NATURE[name] ?? {};
     const dignity = dignitiesAt(p.lon, isDay, opts), own = holds(name, p.lon, isDay, opts);
     const debility = [];
     if (dignity.detriment === name) debility.push('detriment');
@@ -149,7 +155,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
     const peregrine = own.length === 0;
     const fromSun = name === 'Sun' ? null : Math.abs(norm180(p.lon - sunLon));
     const sameSignAsSun = place(sunLon).sign === p.sign;
-    const mean = MEAN_MOTION[name], abs = Math.abs(p.speed);
+    const abs = Math.abs(p.speed), mean = MEAN_MOTION[name] ?? abs;
     const oriental = name === 'Sun' ? null : norm360(sunLon - p.lon) < 180; // rises before the Sun
     const next = sky.nextStation(name), last = sky.lastStation(name);
     const nearStation = [next, last].filter(Boolean).sort((a, b) => Math.abs(a.jd - jd) - Math.abs(b.jd - jd))[0] ?? null;
@@ -208,8 +214,8 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
 
   // Receptions: guest stands in a dignity of host.
   const receptions = [];
-  for (const guest of CLASSICAL) {
-    for (const host of CLASSICAL) {
+  for (const guest of bodies) {
+    for (const host of bodies) {
       if (guest === host) continue;
       const by = holds(host, planets[guest].lon, isDay, opts), d = planets[guest].dignity, against = [];
       if (d.detriment === host) against.push('detriment');
@@ -219,8 +225,8 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
   }
   const reception = (guest, host) => receptions.find((r) => r.guest === guest && r.host === host) ?? { guest, host, by: [], against: [] };
   const mutual = [];
-  for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) {
-    const [a, b] = [CLASSICAL[i], CLASSICAL[j]], x = reception(a, b).by, y = reception(b, a).by;
+  for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+    const [a, b] = [bodies[i], bodies[j]], x = reception(a, b).by, y = reception(b, a).by;
     if (x.length && y.length) mutual.push({ a, b, aBy: x, bBy: y, strong: x.some((k) => MAJOR.includes(k)) && y.some((k) => MAJOR.includes(k)) });
   }
 
@@ -230,7 +236,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
     const span = norm360(end - cusps[n]);
     const intercepted = SIGNS.map((_, s) => s).filter((s) => { const off = norm360(s * 30 - cusps[n]); return off > 0 && off + 30 <= span; });
     houses.push({
-      number: n, ...c, ruler: RULER[c.sign], almuten: almuten(cusps[n], isDay, opts), angularity: HOUSE_ANGULARITY[n], intercepted,
+      number: n, ...c, ruler: rulerOf(c.sign, opts), almuten: almuten(cusps[n], isDay, opts), angularity: HOUSE_ANGULARITY[n], intercepted,
       planets: names.filter((p) => planets[p].house === n), nodes: Object.values(nodes).filter((x) => x.house === n).map((x) => x.name),
     });
   }
@@ -249,7 +255,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
   stars.sort((a, b) => a.orb - b.orb);
 
   const isWaxing = norm360(planets.Moon.lon - sunLon) < 180;
-  for (const name of CLASSICAL) planets[name].score = scoreCondition(name);
+  for (const name of bodies) planets[name].score = scoreCondition(name);
 
   // Lilly's table of fortitudes and debilities, CA 115.
   function scoreCondition(name) {
@@ -310,7 +316,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
     const hermeticFortune = sect(lunar, solar), spirit = sect(solar, lunar);
     const make = (id, label, l, formula, source, note = '') => {
       const pos = place(l);
-      return { id, label, ...pos, ...houseOf(pos.lon, cusps, opts), dispositor: RULER[pos.sign], formula, source, note };
+      return { id, label, ...pos, ...houseOf(pos.lon, cusps, opts), dispositor: rulerOf(pos.sign, opts), formula, source, note };
     };
     const f = (day, night) => (isDay ? day : night);
     const list = [
@@ -322,7 +328,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
       make('Victory', 'Victory', sect(asc + L('Jupiter') - spirit, asc + spirit - L('Jupiter')), f('Asc + Jupiter \u2212 Spirit', 'Asc + Spirit \u2212 Jupiter'), 'hermetic'),
       make('Nemesis', 'Nemesis', sect(asc + hermeticFortune - L('Saturn'), asc + L('Saturn') - hermeticFortune), f('Asc + Fortune \u2212 Saturn', 'Asc + Saturn \u2212 Fortune'), 'hermetic'),
       make('Marriage', 'Marriage', asc + asc + 180 - L('Venus'), 'Asc + Desc \u2212 Venus', 'Frawley 62'),
-      make('Career', 'Career (vocation)', mc + L('Moon') - sunLon, 'MC + Moon \u2212 Sun', 'customary', 'This formula is customary horary practice. None of the four attached books prints it.'),
+      make('Career', 'Career (vocation)', mc + L('Moon') - sunLon, 'MC + Moon \u2212 Sun', 'customary', 'This formula is customary horary practice. None of the attached books prints it.'),
       make('Children', 'Children', asc + L('Jupiter') - L('Mars'), 'Asc + Jupiter \u2212 Mars, day and night', 'CA 232'),
     ];
     if (!isDay) list.splice(1, 0, make('FortuneSect', 'Fortune (hermetic, night)', solar, 'Asc + Sun \u2212 Moon by night', 'hermetic', 'Lilly mentions this night reversal and rejects it (CA 144).'));
@@ -333,7 +339,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
   const moon = moonStory();
   function moonStory() {
     const exit = sky.exitOf('Moon'), entry = sky.entryOf('Moon');
-    const events = CLASSICAL.filter((p) => p !== 'Moon').flatMap((p) => sky.scan('Moon', p, jd - 2.6, exit + 2.6))
+    const events = bodies.filter((p) => p !== 'Moon').flatMap((p) => sky.scan('Moon', p, jd - 2.6, exit + 2.6))
       .filter((e) => !e.aspect.includes('antisc')).map((e) => ({ ...e, days: e.jd - jd })).sort((x, y) => x.jd - y.jd);
     const past = events.filter((e) => e.jd <= jd).reverse(), future = events.filter((e) => e.jd > jd && e.jd < exit);
     const inOrb = future.some((e) => aspects.some((x) => x.applying && x.a === 'Moon' && x.b === e.b && x.aspect === e.aspect)
@@ -349,7 +355,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
   }
 
   return {
-    jd, lat, lon, alt, opts, isDay, sky, cusps, asc: h.asc, mc: h.mc, armc: h.armc, vertex: h.vertex, housesOk: h.ok,
+    jd, lat, lon, alt, opts, bodies, isDay, sky, cusps, asc: h.asc, mc: h.mc, armc: h.armc, vertex: h.vertex, housesOk: h.ok,
     ascSpeed: h.ascSpeed, planets, nodes, houses, aspects, receptions, reception, mutual, lots, stars, moon,
     lot: (id) => lots.find((l) => l.id === id), hour: planetaryHour(eph, jd, lat, lon), signAspect,
     triplicityAt: (l) => dignitiesAt(l, isDay, opts).triplicityAll, termAt: (l) => dignitiesAt(l, isDay, opts).term, triplicityName: (s) => ELEMENT[elementOf(s)], mode: modeOf,
