@@ -6,13 +6,15 @@ export const fault = (code, message, more) => Object.assign(new Error(message), 
 export function createPlatform(w = globalThis) {
   const api = w.claude, hosted = typeof api?.use === 'function', memo = new Map();
   const use = (name) => { if (!hosted) return Promise.resolve(null); if (!memo.has(name)) memo.set(name, Promise.resolve().then(() => api.use(name)).catch(() => null)); return memo.get(name); };
-  let limits;
+  let limits, met = false;
   return {
     hosted, use, hot: api?.hot ?? null,
+    /** Has Claude answered since the page was opened? Before that, a request may be waiting for the person's consent. */
+    met: () => met,
     /** Asks Claude. The service rejects with plain, sometimes frozen objects; callers get a real error with the same code. */
     async ask(input, options = {}) {
       const sample = await use('sample'); if (!sample) throw fault('no_claude', 'Claude cannot be reached from this page.');
-      try { return await sample(input, options); } catch (e) { throw fault(options.signal?.aborted ? 'cancelled' : e?.code ?? 'upstream_error', e?.message ?? 'Claude did not answer.', { reason: e?.reason ?? null }); }
+      try { const r = await sample(input, options); met = true; return r; } catch (e) { throw fault(options.signal?.aborted ? 'cancelled' : e?.code ?? 'upstream_error', e?.message ?? 'Claude did not answer.', { reason: e?.reason ?? null }); }
     },
     /** { claude, images: how many pictures one request may carry, webSearch, bytes: the longest request } */
     limits() { return (limits ??= use('sample').then(async (s) => { if (!s) return { claude: false, images: 0, webSearch: false, bytes: 262144 }; let l = null; try { l = await s.limits(); } catch { /* text still works */ } return { claude: true, images: l?.images ? Math.max(1, l.images.maxCount ?? 1) : 0, webSearch: !!l?.webSearch, bytes: l?.maxPromptBytes ?? 262144 }; })); },

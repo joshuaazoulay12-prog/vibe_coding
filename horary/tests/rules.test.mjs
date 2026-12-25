@@ -11,8 +11,9 @@ import { article, judge, judgeChart } from '../app/js/judge.js';
 import { WHICH, lillyRules } from '../app/js/lilly.js';
 import { SCHOOLS, schoolById } from '../app/js/schools.js';
 import { RULER, SIGNS } from '../app/js/tables.js';
-import { TOPICS, guessSubject, guessTopic, topicById, turned } from '../app/js/topics.js';
-import { aboutThem, answerWords } from '../app/js/voice.js';
+import { TOPICS, topicById, turned } from '../app/js/topics.js';
+import { guessSubject, guessTopic } from '../app/js/guess.js';
+import { aboutThem, answerWords, inUnits, sideWords } from '../app/js/voice.js';
 
 const eph = await loadEphemeris(readFileSync(new URL('../app/data/swisseph3.wasm', import.meta.url)));
 const at = (sign, degree, minute = 0) => SIGNS.indexOf(sign) * 30 + degree + minute / 60, apart = (a, b) => Math.abs(norm180(a - b)) * 60;
@@ -105,7 +106,7 @@ test('the asker\u2019s own planet is no affliction in a question about someone e
 
 test('the kinds of question are recognised', () => {
   for (const [text, id] of Object.entries({
-    'Will the ship arrive safely?': 'ship', 'Will they ship my order?': 'parcel', 'When will the package arrive?': 'parcel', 'When will the sofa arrive?': 'parcel', 'Will my flight arrive on time?': 'travel', 'When will my sister arrive?': 'return', 'Will the money arrive this week?': 'money_owed', 'Will my baby arrive this week?': 'birth', 'Will the city fall to the siege?': 'siege', 'Will there be a war?': 'war', 'Has somebody put a curse on me?': 'curse', 'Will I get anything from my father\u2019s estate?': 'estate', 'Will I inherit from my aunt?': 'inherit',
+    'Will the ship arrive safely?': 'ship', 'Will they ship my order?': 'parcel', 'When will the package arrive?': 'parcel', 'When will the sofa arrive?': 'parcel', 'Will my flight arrive on time?': 'travel', 'When will my sister arrive?': 'return', 'Will the money arrive this week?': 'money_owed', 'Will my baby arrive this week?': 'birth', 'Will the city fall to the siege?': 'siege', 'Will there be a war?': 'danger', 'Who will win the war?': 'war', 'Has somebody put a curse on me?': 'curse', 'Will I get anything from my father\u2019s estate?': 'estate', 'Will I inherit from my aunt?': 'inherit',
     'Where is my ring?': 'lost', 'Will I get the job?': 'job_get', 'Will someone else get the job?': 'job_get', 'Will my ex come back to me?': 'reunite', 'Is my husband cheating on me?': 'faithful', 'Is she seeing someone else?': 'faithful', 'Am I pregnant?': 'pregnant', 'Will I win the lawsuit?': 'lawsuit', 'Will I get into medical school?': 'visa', 'Will my mom be okay?': 'health', 'Is my boss going to fire me?': 'job_keep', 'Will my boss give me a raise?': 'wage', 'Is he the one?': 'love_will', 'Does she still think about me?': 'love_state', 'Will he come back?': 'reunite', 'Will my son come back?': 'return', 'Where is my passport?': 'lost', 'Where is my cat?': 'pet_lost', 'Will my father leave me the house?': 'estate', 'Will my tenant pay the rent?': 'money_owed', 'Will I go to prison?': 'danger', 'Will it rain at the wedding?': 'other', 'Should I buy this house?': 'property_buy', 'Will my son recover?': 'health',
   })) assert.equal(guessTopic(text), id, text);
   assert.equal(guessSubject('Will my son recover?', 'health'), 5); assert.equal(guessSubject('Will my brother come home?', 'return'), 3); assert.equal(guessSubject('Will I win?', 'contest'), 1); assert.equal(guessSubject('Is my boss going to fire me?', 'job_keep'), 1); assert.equal(guessSubject('Will my son get the job?', 'job_get'), 5); assert.equal(new Set(TOPICS.map((t) => t.id)).size, TOPICS.length);
@@ -119,3 +120,23 @@ test('the words speak about the right person', () => {
 });
 
 test('the same chart gives the same answer', () => { const a = judge(eph, MOMENTS[2], 'job_get'), b = judge(eph, MOMENTS[2], 'job_get'); assert.equal(a.score, b.score); assert.deepEqual(a.testimonies.map((t) => t.id), b.testimonies.map((t) => t.id)); assert.ok(Object.keys(RULER).length >= 12 || RULER.length >= 12); assert.equal(schoolById('lilly').status, 'book'); });
+
+test('where the asker backs neither side, both are called by their place', () => {
+  for (const id of ['election', 'contest', 'war']) for (const sides of ['holder', 'challenger']) for (const m of MOMENTS.slice(0, 4)) {
+    const r = judge(eph, m, id, { subject: 1, sides }), all = [...r.testimonies.map((t) => t.text), ...r.extra.notes.flatMap((x) => [x.label, x.text]), ...r.lenses.flatMap((l) => [...Object.values(l.significators.roles).flat(), ...l.timings.map((t) => t.text)])];
+    for (const text of all) assert.doesNotMatch(text, /\byou\b|\byour\b|the other side|the rival|the opponent|the enemy/i, `${id} ${sides}: ${text}`); assert.equal(r.topic.yes, `Yes, ${id === 'election' && sides === 'holder' ? 'the one in office' : `the ${sides}`} wins`);
+  }
+  assert.deepEqual(answerWords(topicById('election'), { subject: 1, sides: 'challenger', asked: 'plain' }), { yes: 'The challenger wins', no: 'The one in office wins' }); assert.equal(answerWords(topicById('election'), { subject: 1, sides: 'us' }).yes, 'Yes, your candidate wins');
+});
+
+test('one fact has one row, and the rows still add up to the score', () => {
+  for (const t of TOPICS) for (const m of [MOMENTS[1], MOMENTS[5]]) {
+    const r = judge(eph, m, t.id, { subject: 1, ...(t.choose || t.houses ? { house: t.houses?.[0].house ?? 9 } : {}) }), rows = r.testimonies.map((x) => `${x.id.replace(/\.(?:received|blocked)/g, '')}|${x.text.split(': ')[0].replace(/\.$/, '')}|${Math.sign(x.points)}`);
+    assert.equal(new Set(rows).size, rows.length, t.id); assert.ok(Math.abs(r.testimonies.reduce((a, x) => a + x.points, 0) - r.score) < 1e-9, `${t.id}: ${r.score}`);
+  }
+});
+
+test('a bare yes or no is used only where it cannot mislead, and one of anything is singular', () => {
+  const job = topicById('job_keep'); assert.deepEqual(sideWords(job, { subject: 1 }), { yes: 'yes', no: 'no', worded: false }); assert.deepEqual(sideWords(job, { subject: 1, asked: 'reverse' }), { yes: '\u201CYou keep it\u201D', no: '\u201CYou leave or lose it\u201D', worded: true });
+  assert.equal(inUnits(8.7, ['weeks', 'weeks']), 'about 9 weeks'); assert.equal(inUnits(0.9, ['days', 'weeks']), 'about 1 day or week'); assert.equal(inUnits(0.2, ['days']), 'less than 1 day');
+});

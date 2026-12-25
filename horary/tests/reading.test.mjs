@@ -7,8 +7,10 @@ import { createDesk } from '../app/js/desk.js';
 import { openMemoryStore, fitReading, DOC_LIMIT } from '../app/js/store.js';
 import { splitPages, indexPages, locate, citeLabel, PART_BYTES } from '../app/js/library.js';
 import { readText, saveBook, readScans } from '../app/js/books.js';
-import { planReading, partPrompt, parseReply, checkNotes, readLibrary, jobPages, fitRequest } from '../app/js/reader.js';
-import { topicById, guessTopic, guessSubject } from '../app/js/topics.js';
+import { planReading, partPrompt, parseReply, checkNotes, readLibrary, jobPages, fitRequest, kindPrompt, cleanKind, verdictPrompt } from '../app/js/reader.js';
+import { SUBJECTS, topicById, TOPICS } from '../app/js/topics.js';
+import { guessTopic, guessSubject } from '../app/js/guess.js';
+import { answerWords, sideWords } from '../app/js/voice.js';
 import { reliability, weigher, trackRecord, calibration } from '../app/js/learn.js';
 import { confidence, strengthOf } from '../app/js/confidence.js';
 import { createPlaces } from '../app/js/places.js';
@@ -62,7 +64,7 @@ test('outcomes move the weights slowly and within bounds', () => {
 });
 
 test('confidence stays between 0 and 97 and falls when anything speaks against it', () => {
-  const result = (score, agreement = 1, cautions = []) => ({ score, answer: score > 0 ? 'yes' : 'no', agreement, cautions, lenses: [{ counted: true, score }], testimonies: [] }), v = (r, more) => confidence(r, { steady: { same: 4, total: 4, runs: [] }, ...more }).value;
+  const result = (score, agreement = 1, cautions = []) => ({ topic: { sides: sideWords(topic) }, score, answer: score > 0 ? 'yes' : 'no', agreement, cautions, lenses: [{ counted: true, score }], testimonies: [] }), v = (r, more) => confidence(r, { steady: { same: 4, total: 4, runs: [] }, ...more }).value;
   for (const s of [-60, -4, 0.1, 4, 60]) { const x = v(result(s)); assert.ok(x >= 0 && x <= 97); } assert.ok(v(result(8)) > v(result(3))); assert.ok(v(result(8)) > v(result(8, 0.4))); assert.ok(v(result(8)) > v(result(8, 1, [{ id: 'a', cost: 0.1, schools: ['lilly'] }]))); assert.ok(v(result(8)) > v(result(8), { steady: { same: 1, total: 4, runs: [] } })); assert.ok(strengthOf(0) === 0 && strengthOf(5) < 1);
 });
 
@@ -70,6 +72,49 @@ test('a chart is judged, saved, settled and learned from', async () => {
   const store = openMemoryStore(), desk = createDesk({ platform: { hosted: false }, eph, store, rest: () => null }); desk.start(); const { record, saving } = await desk.cast(input('Will I get the job at the bank?', 'job_get')); assert.equal(await saving, null); assert.ok(['yes', 'no', 'unclear'].includes(record.answer) && record.confidence >= 0 && record.confidence <= 100 && record.testimonies.length > 3);
   const again = await desk.cast(input('Will I get the job at the bank?', 'job_get')); assert.equal(again.record.score, record.score); await desk.settle(record.id, { actual: record.answer === 'yes' ? 'no' : 'yes', story: 'It went the other way.' }); assert.equal(desk.find(record.id).outcome, 'wrong');
   const after = await desk.cast(input('Will I get the job at the bank?', 'job_get')); await again.saving; await after.saving; assert.ok(Math.abs(after.record.score) < Math.abs(record.score), `${record.score} then ${after.record.score}`); assert.equal((await store.list('charts')).length, 3); assert.equal(desk.learned().settled, 1);
+});
+
+// ---- The kind of question, asked of a stand-in for Claude ----
+const claude = (reply, more = {}) => ({ hosted: true, met: () => true, limits: async () => ({ claude: true, images: 0, webSearch: false, bytes: 262144 }), ask: async (text, options) => { claude.last = { text, options }; const r = typeof reply === 'function' ? await reply(text, options) : reply; return { text: typeof r === 'string' ? r : JSON.stringify(r) }; }, ...more });
+const deskWith = (platform, store = openMemoryStore()) => { const desk = createDesk({ platform, eph, store, rest: () => null, wait: 1 }); desk.start(); return desk; };
+
+test('the request to sort a question names every kind and carries no chart', () => {
+  const text = kindPrompt({ question: 'Will my nephew keep his job?', background: 'He works nights.' }); for (const t of TOPICS) assert.ok(text.includes(`\n${t.id}: ${t.label}`), t.id); assert.ok(text.includes('He works nights.') && !/ephemeris|cusp/i.test(text) && text.length < 14000);
+  assert.match(kindPrompt({ question: 'x', topic: 'job_keep', subject: 7 }), /already chosen the kind job_keep[^]*about 7/); assert.equal(cleanKind({ kind: 'job_keep', person: 'boss' }), null); assert.equal(cleanKind({ kind: '__proto__', person: 1 }), null); assert.equal(cleanKind({ kind: 'other', person: 1, house: 14 }).house, undefined); assert.equal(cleanKind({ kind: 'health', person: 4, called: '<b>x</b>' }).called, ''); assert.equal(cleanKind({ kind: 'health', person: 4, called: "my sister's son" }).called, 'sister\u2019s son');
+});
+
+test('Claude settles the kind and the person, and what was chosen by hand stands', async () => {
+  const reply = { kind: 'job_keep', person: 7, called: "sister's son", house: 0, sides: '', asked: 'reversed', nobody: false, self: '', other: '' }, desk = deskWith(claude(reply)), question = 'Is the axe about to come down on my sister\u2019s son?';
+  assert.deepEqual(await desk.decide({ question }), { topic: 'job_keep', ctx: { subject: 7, called: 'sister\u2019s son', asked: 'reverse' }, kind: { by: 'claude' } });
+  assert.equal(claude.last.options.cache, false); const kept = await desk.decide({ question, pick: { topic: 'health' } }); assert.equal(kept.topic, 'health'); assert.equal(kept.ctx.subject, 7); assert.equal(kept.ctx.asked, 'plain', 'the wording Claude gave for another kind is not used'); assert.equal(kept.kind.by, 'you');
+  assert.equal((await desk.decide({ question, pick: { subject: 3 } })).ctx.subject, 3); claude.last = null; await desk.decide({ question, pick: { topic: 'health', subject: 5 } }); assert.equal(claude.last, null, 'nothing is asked when both were chosen by hand');
+  const love = deskWith(claude({ kind: 'love_will', person: 1, asked: 'straight', nobody: true, self: '', other: 'man' })); await love.prefer({ me: 'woman' }); assert.deepEqual((await love.decide({ question: 'Will I ever marry?' })).ctx, { subject: 1, open: true, me: 'woman', them: 'man' });
+});
+
+test('when Claude cannot say, the guess from the words stands, and an unknown kind is never guessed', async () => {
+  const question = 'Will my mother recover?', want = { topic: 'health', ctx: { subject: 10, called: 'mother' }, kind: { by: 'words' } };
+  for (const bad of ['no idea', '{"kind":"nonsense","person":1}', () => { throw Object.assign(new Error('no'), { code: 'upstream_error' }); }]) assert.deepEqual(await deskWith(claude(bad)).decide({ question }), want);
+  const never = deskWith(claude(() => new Promise(() => {}))), started = Date.now(); assert.equal(await never.sort({ question }, { ms: 30 }), null); const stop = new AbortController(); setTimeout(() => stop.abort(), 30); assert.deepEqual(await never.decide({ question, signal: stop.signal }), want); assert.ok(Date.now() - started < 2000);
+  assert.equal(await deskWith(claude('?')).decide({ question: 'Blue or green?' }), null); assert.equal((await deskWith(claude('?')).decide({ question: 'Blue or green?', pick: { topic: 'other', house: 3 } })).ctx.house, 3);
+});
+
+test('a chart can be judged again as another kind, and the old reading goes', async () => {
+  const store = openMemoryStore(), desk = deskWith({ hosted: false }, store), { record, saving } = await desk.cast({ ...input('Will I get the job at the bank?', 'job_get'), ctx: { subject: 1, limitDays: 9 } }); await saving; await store.set('readings', record.id, { verdict: { headline: 'old' }, notes: [], talk: [{ q: 'a', a: 'b' }] });
+  await desk.rejudge(record.id, { topic: 'job_keep', ctx: { subject: 5, called: 'son', asked: 'reverse' } }); const now = desk.find(record.id); assert.equal(now.topic, 'job_keep'); assert.equal(now.ctx.limitDays, 9); assert.equal(now.kind.by, 'you'); assert.equal(now.reading, null); assert.equal(now.moment.jd, record.moment.jd); assert.notDeepEqual(now.testimonies, record.testimonies);
+  assert.deepEqual(await store.get('readings', record.id), { id: record.id, talk: [{ q: 'a', a: 'b' }] }); assert.deepEqual(answerWords(topicById('job_keep'), now.ctx), { yes: 'They keep it', no: 'They leave or lose it' }); assert.equal((await store.list('charts')).length, 1);
+});
+
+test('a running reading is stopped and starts afresh when the kind is changed', async () => {
+  const store = openMemoryStore(); await saveBook(store, { ...book, pages }); let part = 0; const asked = [];
+  const desk = deskWith(claude((text, { signal }) => { asked.push(text); part++; if (asked.length <= 2) return new Promise((_, no) => signal.addEventListener('abort', () => no(Object.assign(new Error('x'), { code: 'cancelled' })))); return text.includes('final judgement') ? { answer: 'yes', confidence: 60, headline: 'It is so.', sections: [{ title: 'Who is who', text: 'Words.' }], for: [], against: [] } : { opening: {}, notes: [] }; }), store);
+  await new Promise((r) => setTimeout(r, 20)); const { record, saving } = await desk.cast(input('Will I get the job at the bank?', 'job_get')); await saving; const reading = desk.read(record.id, { mode: 'full' }); await new Promise((r) => setTimeout(r, 60)); assert.ok(desk.state.runs.get(record.id).busy);
+  await desk.rejudge(record.id, { topic: 'wage', ctx: { subject: 1 } }); await reading; for (let i = 0; i < 100 && !desk.find(record.id).reading; i++) await new Promise((r) => setTimeout(r, 20)); assert.equal(desk.find(record.id).topic, 'wage'); assert.equal(desk.find(record.id).reading?.headline, 'It is so.'); assert.ok(asked.at(-1).includes(topicById('wage').label) && !asked.at(-1).includes(topicById('job_get').label));
+});
+
+test('a question put the other way round is explained to Claude and never answered by a bare yes', () => {
+  const turned = { ...topicById('job_keep'), ...answerWords(topicById('job_keep'), { asked: 'reverse' }), asked: 'reverse' }, plain = topicById('job_keep'), job = jobs[0]; assert.equal(turned.yes, 'You keep it');
+  assert.match(partPrompt(job, 'facts', turned), /the other way round/); assert.match(verdictPrompt({ facts: 'facts', topic: turned, notes: [] }), /the other way round[^]*headline/); for (const text of [partPrompt(job, 'facts', plain), verdictPrompt({ facts: 'facts', topic: plain, notes: [] })]) assert.doesNotMatch(text, /the other way round/);
+  for (const t of TOPICS) for (const asked of ['reverse', 'plain']) for (const subject of [1, 5]) for (const words of Object.values(answerWords(t, { asked, subject, called: 'son' }))) assert.doesNotMatch(words, /^(?:yes|no)\b(?! )|^(?:Yes|No),/, `${t.id}: ${words}`); assert.ok(SUBJECTS.length > 10);
 });
 
 test('places are found with their time zone, also without a comma', () => {

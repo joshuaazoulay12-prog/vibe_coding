@@ -5,6 +5,7 @@ import { confidence, steadiness } from './confidence.js';
 import { factSheet } from './facts.js';
 import { bodyParts, whereLost } from './describe.js';
 import { topicById } from './topics.js';
+import { contextFor, guessSubject, guessTopic } from './guess.js';
 import { aboutSelf, aboutThem, answerWords, nameOf } from './voice.js';
 import { actualSign, calibration, reliability, review, similar, trackRecord, weigher } from './learn.js';
 import { createLibrary, removeBook, saveBook } from './books.js';
@@ -47,8 +48,29 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     } };
   }
 
+  /** Asks Claude which kind of question this is and whom it is about. Null when it cannot say in time. The first request of a visit may wait for the person's consent, so it gets longer. */
+  async function sort(input, { signal, ms = platform.met?.() === false ? 90000 : 25000 } = {}) {
+    const control = new AbortController(), off = () => control.abort(); signal?.addEventListener('abort', off, { once: true }); let timer;
+    try {
+      const ask = platform.ask(Reader.kindPrompt(input), { modelTier: 'default', cache: false, signal: control.signal }), late = new Promise((_, no) => { control.signal.addEventListener('abort', () => no(new Error('late')), { once: true }); timer = setTimeout(off, ms); }); ask.catch(() => {});
+      return Reader.cleanKind(Reader.parseReply((await Promise.race([ask, late])).text));
+    } catch { return null; } finally { clearTimeout(timer); signal?.removeEventListener('abort', off); }
+  }
+  /**
+   * Settles the kind of question and the person before a chart is judged. What was chosen by hand stands; Claude is asked for the
+   * rest, and when it cannot be asked the guess from the words stands. `pick` holds the choices made by hand: topic, subject, house,
+   * sides, me, them. Null when nobody can tell the kind.
+   */
+  async function decide({ question, background = '', pick = {}, ask = true, signal }) {
+    const has = (k) => pick[k] !== undefined, c = ask && !(has('topic') && has('subject')) ? await sort({ question, background, topic: pick.topic, subject: pick.subject }, { signal }) : null;
+    const topic = pick.topic ?? c?.topic ?? guessTopic(question); if (!has('topic') && !has('house') && !c && topic === 'other') return null;
+    const same = c?.topic === topic, subject = pick.subject ?? c?.subject, find = (k) => (has(k) ? pick[k] : same && c[k] ? c[k] : undefined), known = subject ?? guessSubject(question, topic);
+    const ctx = contextFor(question, topic, { subject: known, called: c?.subject === known ? c.called : undefined, house: find('house'), sides: find('sides'), me: has('me') ? pick.me : known === 1 && state.prefs.me ? state.prefs.me : find('me'), them: find('them'), ...(same ? { asked: c.asked, open: c.open } : {}) });
+    return { topic, ctx, kind: { by: has('topic') ? 'you' : c ? 'claude' : 'words' } };
+  }
+
   /** Casts and judges. `saving` resolves to null once the chart is stored, or to what went wrong.
-   * input: { question, background, topic, ctx, moment:{jd,lat,lon}, clock, whenText, place, depth, web, images:[{blob,name}] } */
+   * input: { question, background, topic, ctx, kind, moment:{jd,lat,lon}, clock, whenText, place, depth, web, images:[{blob,name}] } */
   async function cast(input) {
     const id = newId(), { images = [], ...rest_ } = input, record = { id, made: new Date().toISOString(), outcome: null, actual: null, reading: null, images: images.map((x) => ({ name: x.name })), ...rest_ };
     const { fields } = await assess(record, null); Object.assign(record, fields);
@@ -71,7 +93,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   }
   const facts = (record, result) => factSheet(result, { question: record.question, background: record.background, whenText: record.whenText, placeText: record.place, lat: record.moment.lat, lon: record.moment.lon, zone: record.clock });
 
-  const happenedWords = (r) => { const words = answerWords(topicById(r.topic), r.ctx); return r.actual === 'partly' ? 'partly, or mixed' : r.actual === 'yes' ? words.yes : words.no; };
+  const wordsOf = (r) => answerWords(topicById(r.topic), r.ctx), happenedWords = (r) => (r.actual === 'partly' ? 'partly, or mixed' : wordsOf(r)[r.actual]), saidWords = (r) => (r.answer === 'unclear' ? 'no clear answer' : wordsOf(r)[r.answer]);
   /** Earlier charts and worked examples that resemble this one. */
   function alike(record) {
     const own = similar(settledOnly(state.charts, record.id), record.topic, record.testimonies ?? [], 4), cases = similar(state.cases, record.topic, record.testimonies ?? [], 4).filter((x) => x.overlap > 0.12);
@@ -91,7 +113,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   /** Reads the books for a chart and gives the final judgement. Picks up where an earlier try stopped. */
   async function read(id, { mode = 'full', web = false, partial = false } = {}) {
     const record = find(id); if (!record || state.runs.get(id)?.busy) return;
-    const control = new AbortController(), run = { busy: true, stage: 'opening', parts: [], mode, web, stop: () => control.abort(), error: null, started: Date.now() }; state.runs.set(id, run); const step = (stage) => { run.stage = stage; tell('run', id); }; step('opening');
+    const control = new AbortController(), run = { busy: true, stage: 'opening', parts: [], mode, web, stop: () => control.abort(), error: null, started: Date.now() }; let over; run.over = new Promise((ok) => { over = ok; }); state.runs.set(id, run); const step = (stage) => { run.stage = stage; tell('run', id); }; step('opening');
     try {
       if (!state.books.length) throw Object.assign(new Error('No books are stored yet. Add them on the Books page first.'), { code: 'no_books' });
       const shelf = await library.load(state.books, (n, total) => { run.loading = [n, total]; tell('run', id); });
@@ -105,7 +127,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
         onPart: async (job, r, all) => { status.get(job.id).found = r.notes.length; tell('run', id); await store.set('readings', draftOf(id), fitReading({ key, mode, at: new Date().toISOString(), results: all })).catch((e) => { state.trouble = e; tell('trouble'); }); } });
       const limits = await platform.limits(), notes = Reader.collectNotes(results, jobs), like = alike({ ...record, testimonies: fields.testimonies }), images = limits.images ? (await picturesFor(record)).slice(0, limits.images) : [], describe = open(id).describe;
       const found = web && limits.webSearch ? await lookUp(run, step, { question: record.question, when: record.whenText, signal: control.signal }) : null; step('weighing');
-      const past = [...like.own.map((r) => `- \u201C${r.question}\u201D (${r.whenText}). Judged ${r.answer}, ${r.confidence} of 100. What happened: ${happenedWords(r)}.${r.story ? ` ${r.story}` : ''}${r.lesson ? ` Lesson: ${r.lesson}` : ''}`), ...lessons(record).filter((r) => !like.own.includes(r)).map((r) => `- Lesson from \u201C${r.question}\u201D: ${r.lesson}`)];
+      const past = [...like.own.map((r) => `- \u201C${r.question}\u201D (${r.whenText}). Judged: ${saidWords(r)}, ${r.confidence} of 100. What happened: ${happenedWords(r)}.${r.story ? ` ${r.story}` : ''}${r.lesson ? ` Lesson: ${r.lesson}` : ''}`), ...lessons(record).filter((r) => !like.own.includes(r)).map((r) => `- Lesson from \u201C${r.question}\u201D: ${r.lesson}`)];
       const track = trackRecord(settledOnly(state.charts, id), record.topic), request = Reader.fitRequest((some) => Reader.verdictPrompt({ facts: sheet, topic, notes: some, past, examples: like.cases.map(caseLine), record: track.all.total ? `${track.all.right} of ${track.all.total} judged charts came out as said; ${track.same.right} of ${track.same.total} for this kind of question.` : 'No outcomes recorded yet.', images: images.length, web: found, extra: describe ? `${describe.title}: ${describe.rows.map((x) => `${x.label}: ${x.text}`).join(' ')}` : '' }), notes, limits.bytes - 6000);
       const verdict = await Reader.giveVerdict({ ask: platform.ask, prompt: request.text, notes, images, signal: control.signal, wait, onText: (x) => { run.written = x?.text?.length ?? 0; tell('run', id); } });
       if (found) { verdict.web = found.text; verdict.sources = found.sources; }
@@ -114,7 +136,14 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
       await store.change('readings', id, (old) => fitReading({ key, mode, at: now, verdict, notes, log, talk: old?.talk })); await store.remove('readings', draftOf(id)).catch(() => {});
       await keep({ ...find(id), ...final.fields, reading: { at: now, mode, headline: verdict.headline, answer: verdict.answer, confidence: verdict.confidence, pages: parts.reduce((s, r) => s + r.pages, 0), parts: parts.length, of: jobs.length, notes: notes.length, images: images.length } });
       run.busy = false; state.runs.delete(id); tell('chart', id); return verdict;
-    } catch (e) { run.busy = false; run.error = e; run.stage = 'stopped'; tell('run', id); }
+    } catch (e) { run.busy = false; run.error = e; run.stage = 'stopped'; tell('run', id); } finally { over(); }
+  }
+  /** Judges the same moment again as another kind of question or about somebody else. A reading made for the old kind no longer fits and goes; one that was running starts afresh. */
+  async function rejudge(id, { topic, ctx }) {
+    const run = state.runs.get(id), again = run?.busy ? { mode: run.mode, web: run.web } : null; if (run?.busy) { run.stop(); await run.over; } state.runs.delete(id);
+    const old = find(id), { limitDays, houseSystem } = old.ctx, record = { ...old, topic, ctx: { ...ctx, ...(limitDays ? { limitDays } : {}), ...(houseSystem ? { houseSystem } : {}) }, kind: { by: 'you' }, reading: null }, { fields } = await assess(record, null);
+    const saved = await store.get('readings', id); if (saved?.talk?.length) await store.set('readings', id, { talk: saved.talk }); else if (saved) await store.remove('readings', id); await store.remove('readings', draftOf(id)).catch(() => {});
+    await keep({ ...record, ...fields }); if (again) read(id, again); return find(id);
   }
   /** Facts from the web, in a request of their own. A failed search never costs the reading. */
   async function lookUp(run, step, input) { step('searching'); try { return await Reader.searchWeb({ ask: platform.ask, ...input }); } catch (e) { if (Reader.STOPS.has(e?.code)) throw e; return { text: 'The web search did not work, so nothing was looked up.', sources: [] }; } }
@@ -139,7 +168,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     await keep({ ...record, actual, outcome, happened, story, lesson: '', settledAt: new Date().toISOString() });
     if (!platform.hosted) return;
     try {
-      const r = find(id), { text } = await platform.ask(Reader.lessonPrompt({ question: r.question, topic: topicById(r.topic), answer: r.answer, confidence: r.confidence, happened: `${happenedWords(r)}${happened ? `, on ${happened}` : ''}`, story, testimonies: r.testimonies, headline: r.reading?.headline }), { modelTier: 'default', cache: false });
+      const r = find(id), { text } = await platform.ask(Reader.lessonPrompt({ question: r.question, topic: topicById(r.topic), said: saidWords(r), words: wordsOf(r), confidence: r.confidence, happened: `${happenedWords(r)}${happened ? `, on ${happened}` : ''}`, story, testimonies: r.testimonies, headline: r.reading?.headline }), { modelTier: 'default', cache: false });
       if (text?.trim() && find(id)?.actual) await keep({ ...find(id), lesson: text.trim().slice(0, 1500) });
     } catch (e) { tell('lesson', id); return e; }
   }
@@ -153,6 +182,6 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     return { settled: settled.length, track: trackRecord(settled, 'general').all, bands: calibration(settled), rows: table.map((x) => ({ ...x, text: text.get(x.id) })).sort((a, b) => b.total - a.total || Math.abs(b.weight - 1) - Math.abs(a.weight - 1)), lessons: settled.filter((r) => r.lesson) };
   }
 
-  return { state, start, cast, open, read, follow, stop, reading, settle, unsettle, remove, prefer, alike, learned, review, actualSign, facts, find, happenedWords, on: (f) => { listeners.add(f); return () => listeners.delete(f); },
+  return { state, start, sort, decide, cast, rejudge, open, read, follow, stop, reading, settle, unsettle, remove, prefer, alike, learned, review, actualSign, facts, find, happenedWords, on: (f) => { listeners.add(f); return () => listeners.delete(f); },
     addBook: (book, progress) => saveBook(store, book, progress), removeBook: (book) => removeBook(store, book), loadLibrary: (progress) => library.load(state.books, progress) };
 }

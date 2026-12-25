@@ -17,8 +17,9 @@ export function factSheet(result, info, { testimonies = true } = {}) {
   line(`QUESTION: ${info.question}`);
   if (info.background) line(`BACKGROUND GIVEN BY THE PERSON: ${info.background}`);
   line(`ASKED: ${info.whenText}, ${info.placeText} (latitude ${info.lat.toFixed(4)}, longitude ${info.lon.toFixed(4)})`);
-  line(`KIND OF QUESTION: ${result.topic.label} "Yes" means: ${result.topic.yes}. "No" means: ${result.topic.no}.`);
-  line(`HOUSES USED: the person asked about is the ${ord(S.querentHouse)} house, ruler ${S.querent}; the matter is the ${ord(S.quesitedHouse)} house, ruler ${S.quesited}. The Moon ${S.moon ? 'is a co-ruler of the person asking' : 'is not used as a co-ruler here'}.`);
+  const { label, yes, no, asked } = result.topic;
+  line(`KIND OF QUESTION: ${label} "Yes" means: ${yes}. "No" means: ${no}.${asked === 'reverse' ? ' The person asks it the other way round, so a plain yes to their own words is the "no" here.' : asked === 'plain' ? ' The question itself is not answered by a bare yes or no.' : ''}`);
+  line(`HOUSES USED: ${S.about === 'you' ? 'the person asking' : S.about ?? 'the person asked about'} is the ${ord(S.querentHouse)} house, ruler ${S.querent}; the matter is the ${ord(S.quesitedHouse)} house, ruler ${S.quesited}. The Moon ${S.moon ? 'is a co-ruler of the person asking' : 'is not used as a co-ruler here'}.`);
   line(`ROLES: ${Object.entries(S.roles).map(([p, r]) => `${p} = ${r.join(', ')}`).join('; ')}`);
   line(`SYSTEM: tropical zodiac, ${c.opts.houseSystem === 'R' ? 'Regiomontanus' : c.opts.houseSystem === 'P' ? 'Placidus' : c.opts.houseSystem} houses, ${c.isDay ? 'day' : 'night'} chart. Positions from the Swiss Ephemeris.`);
   if (c.hour) line(`PLANETARY HOUR: day of ${c.hour.dayRuler}, hour of ${c.hour.ruler} (${c.hour.isDay ? 'day' : 'night'} hour ${c.hour.number}).`);
@@ -51,6 +52,6 @@ export function factSheet(result, info, { testimonies = true } = {}) {
   line(c.stars.length ? c.stars.map((s) => `${s.point} with ${s.label} (${s.orb.toFixed(1)} degrees; nature ${s.nature})`).join('; ') : 'none in orb');
   line(); line('CAUTIONS BEFORE JUDGEMENT'); line(result.cautions.length ? result.cautions.map((x) => `${x.text} [${x.refs.join('; ')}]`).join('\n') : 'none');
   line(); line('TIME: spans of degrees that could be read as time'); for (const t of result.timings) line(`${t.text}: ${t.amount.toFixed(1)} units, ${either(t.lilly)} by Lilly's scale, ${either(t.houlding)} by Houlding's${t.exact ? `; it is exact in the sky ${when(t.exact)}` : ''}`);
-  if (testimonies) { line(); line(`WHAT THE APP'S RULES FOUND (total ${sg(result.score)}; positive favours yes)`); for (const t of result.testimonies) line(`${sg(t.points)} ${t.text} [${t.refs.join('; ')}]`); if (result.extra.notes.length) { line(); line('REMARKS FROM THE RULES (they do not vote)'); for (const x of result.extra.notes) line(`${x.label}: ${x.text} [${x.refs.join('; ')}]`); } }
+  if (testimonies) { line(); line(`WHAT THE APP'S RULES FOUND (total ${sg(result.score)}; above zero favours "yes")`); for (const t of result.testimonies) line(`${sg(t.points)} ${t.text} [${t.refs.join('; ')}]`); if (result.extra.notes.length) { line(); line('REMARKS FROM THE RULES (they do not vote)'); for (const x of result.extra.notes) line(`${x.label}: ${x.text} [${x.refs.join('; ')}]`); } }
   return L.join('\n');
 }

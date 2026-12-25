@@ -2,15 +2,18 @@
 import { $, h, show } from './dom.js';
 import { mountFigure } from './figure.js';
 import { formatCoordinate, formatOffset, formatWhen, jdToMs, offsetAt, parseCoordinates, toJulianDay } from './time.js';
-import { guessSubject, guessTopic, SIDES, SUBJECTS, topicById, TOPICS } from './topics.js';
-import { HOUSE_MEANING } from './tables.js';
+import { SUBJECTS, topicById } from './topics.js';
+import { guessHouse, guessPerson, guessSexes, guessSides, guessTopic } from './guess.js';
+import { asksHouse, asksSides, houseList, kindOptions, personOptions, sideOptions } from './pieces.js';
 import { formatPosition } from './chart.js';
 import { parseReply, imagePrompt, placePrompt } from './reader.js';
 
 const FIELDS = ['question', 'topic', 'subject', 'date', 'hour', 'minute', 'place', 'coords', 'me', 'them', 'sides', 'house', 'background', 'limit', 'houses', 'zonemode', 'offset'], CHOICES = ['when', 'half', 'where', 'depth'], CHECKS = ['web', 'julian'];
 const TZ = 'https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js';
 const chosen = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value, jdNow = () => Date.now() / 86400000 + 2440587.5;
-const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][n % 10 > 3 || (n > 10 && n < 14) ? 0 : n % 10]}`;
+
+/** How many letters at the start and the end of a text one edit left as they were. */
+function kept(a, b) { let p = 0, s = 0; while (p < a.length && a[p] === b[p]) p++; while (s < Math.min(a.length, b.length) - p && a.at(-1 - s) === b.at(-1 - s)) s++; return p + s; }
 
 /** The time zone at a point, from the zone borders; falls back to the nearest town's zone. */
 let borders; const zoneBorders = () => (borders ??= new Promise((ok) => { const tag = h('script', { src: TZ, on: { load: () => ok(window.tzlookup ?? null), error: () => ok(null) } }); document.head.append(tag); }));
@@ -24,24 +27,33 @@ export async function preparePicture(file) {
 }
 
 export function mountAsk({ platform, desk, places, say, explain, go, castChart, hourColour }) {
-  let limits = { claude: false, images: 0, webSearch: false }; platform.limits().then((l) => { limits = l; });
-  let spot = null, guessed = null, touched = false, named = false, typed = 0, pictures = [], figure = null, busy = false, visible = false, ready = null, sky = null, looking = 0;
+  let limits = { claude: false, images: 0, webSearch: false }; platform.limits().then((l) => { limits = l; if (l.claude) $('topichint').textContent = 'Picked from your words as you type, then checked by Claude when you cast. What you choose yourself stays.'; });
+  /** What was chosen by hand. The rest follows the words of the question. */
+  const own = { topic: false, subject: false, house: false, sides: false, me: false, them: false };
+  let spot = null, guessed = null, was = '', longest = 0, checking = null, pictures = [], figure = null, busy = false, visible = false, ready = null, sky = null, looking = 0;
 
-  for (const group of new Set(TOPICS.map((t) => t.group))) $('topic').append(h('optgroup', { label: group }, TOPICS.filter((t) => t.group === group).map((t) => h('option', { value: t.id }, t.label))));
-  $('topic').prepend(h('option', { value: '' }, 'Type your question first')); $('topic').value = '';
-  for (const x of SUBJECTS) $('subject').append(h('option', { value: x.house }, x.label));
-  for (const x of SIDES) $('sides').append(h('option', { value: x.id }, x.label));
-  const twelve = HOUSE_MEANING.map((x, n) => ({ house: n, label: `${ordinal(n)}: ${x}` })).filter((x) => x.house); let offered = null;
-  /** The houses to choose from: all twelve, or the few that fit this kind of question. */
-  function offerHouses(t) { const list = t?.houses ?? twelve; $('houselabel').textContent = t?.housesLabel ?? 'House of the matter'; if (list === offered) return; const old = Number($('house').value); offered = list; show($('house'), list.map((x) => h('option', { value: x.house }, x.label))); $('house').value = String(list.some((x) => x.house === old) ? old : list === twelve ? 7 : list[0].house); }
+  $('topic').append(h('option', { value: '' }, 'Type your question first'), ...kindOptions()); $('subject').append(...personOptions()); $('sides').append(...sideOptions()); let offered = null;
 
   // ---- Kind of question ----
-  function fitTopic() { const t = topicById($('topic').value); for (const box of $('more').querySelectorAll('[data-for]')) { const w = box.dataset.for; box.hidden = !(w === 'lover' ? t?.lover : w === 'contest' ? t?.mode === 'contest' && !t.court && !t.siege : t?.choose || t?.houses); } offerHouses(t); $('subject').options[0].textContent = t?.selfLabel ?? SUBJECTS[0].label; fitPerson(); }
-  function fitPerson() { $('melabel').textContent = $('subject').value === '1' ? 'You are' : 'The one you ask for is'; }
-  // Wiping the question starts a new one: a kind or a person chosen by hand for the old one no longer holds.
-  $('question').addEventListener('input', () => { const long = $('question').value.trim().length; if (long < 4 && typed > 8) touched = named = false; typed = long; if (!touched) { const text = $('question').value; $('topic').value = text.trim().length > 5 ? guessTopic(text) : ''; fitTopic(); } if (!named) { $('subject').value = String(guessSubject($('question').value, $('topic').value)); fitPerson(); } drawSky(); });
-  $('subject').addEventListener('change', () => { named = true; fitPerson(); });
-  $('topic').addEventListener('change', () => { touched = $('topic').value !== ''; if (!named) $('subject').value = String(guessSubject($('question').value, $('topic').value)); fitTopic(); });
+  const kind = () => topicById($('topic').value), words = () => $('question').value;
+  function fitTopic() {
+    const t = kind(), list = houseList(t); for (const box of $('view-ask').querySelectorAll('[data-for]')) { const what = box.dataset.for; box.hidden = !(what === 'lover' ? t?.lover : what === 'sides' ? asksSides(t) : asksHouse(t)); }
+    $('houselabel').textContent = t?.housesLabel ?? 'House of the matter'; if (list !== offered) { offered = list; own.house = false; show($('house'), list.map((x) => h('option', { value: x.house }, x.label))); }
+    if (!own.house) $('house').value = String((t && guessHouse(words(), t.id)) ?? list[0].house); if (!own.sides) $('sides').value = guessSides(words(), t?.id);
+    $('subject').options[0].textContent = t?.selfLabel ?? SUBJECTS[0].label; fitPerson();
+  }
+  function fitPerson() {
+    const t = kind(), guess = t ? guessPerson(words(), t.id) : null; if (!own.subject) $('subject').value = String(guess?.house ?? 1); const about = Number($('subject').value);
+    $('subjecthint').textContent = !own.subject && guess && !guess.sure ? 'The question does not say who this is. If it is your child, a friend or a relative, choose that here.' : ''; $('melabel').textContent = about === 1 ? 'You are' : 'The one you ask for is';
+    const sexes = t?.lover ? guessSexes(words(), t.id, about) : {}; if (!own.me) $('me').value = (about === 1 ? ready?.state.prefs.me : sexes.me) ?? ''; if (!own.them) $('them').value = sexes.them ?? '';
+  }
+  // Wiping the question, or putting another in its place, starts afresh: what was chosen by hand for the old one no longer holds.
+  $('question').addEventListener('input', () => {
+    const text = words().trim(), over = (was.length > 8 && kept(was, text) < 0.4 * was.length) || (text.length < 4 && longest > 8); if (over) { for (const k of Object.keys(own)) own[k] = false; longest = 0; } was = text; longest = Math.max(longest, text.length);
+    if (!own.topic) $('topic').value = text.length > 5 ? guessTopic(words()) : ''; fitTopic(); drawSky();
+  });
+  $('topic').addEventListener('change', () => { own.topic = $('topic').value !== ''; fitTopic(); });
+  for (const k of ['subject', 'house', 'sides', 'me', 'them']) $(k).addEventListener('change', () => { own[k] = true; if (k === 'house' || k === 'sides') own.topic = true; fitPerson(); }); // a house or a side is chosen from the list of one kind, so that kind stands too
 
   // ---- The moment ----
   const pad = (n) => String(n).padStart(2, '0'), exact = () => chosen('where') === 'exact', here = () => spot ?? guessed;
@@ -130,21 +142,25 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
   // ---- Casting ----
   $('askform').addEventListener('submit', async (e) => {
     e.preventDefault(); if (busy) return; const out = $('askproblem'), stop = (text, id) => { out.textContent = text; $(id)?.focus(); }; out.textContent = '';
-    const question = $('question').value.trim(), topic = topicById($('topic').value); if (!question) return stop('Type your question first.', 'question'); if (!topic) return stop('Choose the kind of question.', 'topic');
+    const question = words().trim(); if (!question) return stop('Type your question first.', 'question');
     busy = true; $('cast').disabled = true; $('cast').textContent = 'Casting\u2026';
     try {
+      // The moment is taken first: Claude's check of the kind can take a few seconds.
       const d = await desk, m = moment(d.eph), limit = $('limit').value ? (Date.parse(`${$('limit').value}T23:59:00Z`) - jdToMs(m.jd)) / 86400000 : null; if (limit !== null && limit <= 0) throw Object.assign(new Error('The deadline is before the question was asked.'), { field: 'limit' });
-      const ctx = { subject: Number($('subject').value), ...(topic.lover ? { me: $('me').value || undefined, them: $('them').value || undefined } : {}), ...(topic.mode === 'contest' && !topic.court && !topic.siege ? { sides: $('sides').value } : {}), ...(topic.choose || topic.houses ? { house: Number($('house').value) } : {}), ...(limit ? { limitDays: Math.round(limit * 10) / 10 } : {}), ...($('houses').value ? { houseSystem: $('houses').value } : {}) }, depth = chosen('depth'), web = $('web').checked;
-      await new Promise((r) => setTimeout(r, 30));
-      const { record, saving } = await d.cast({ question, background: $('background').value.trim(), topic: topic.id, ctx, moment: { jd: m.jd, lat: m.lat, lon: m.lon }, clock: m.clock, whenText: m.whenText, offset: m.offset, place: spot.label, depth, web, images: pictures.map(({ blob, name }) => ({ blob, name })) });
+      const depth = chosen('depth'), web = $('web').checked, background = $('background').value.trim(), at = spot, pick = Object.fromEntries(Object.keys(own).filter((k) => own[k]).map((k) => [k, k === 'subject' || k === 'house' ? Number($(k).value) : $(k).value]));
+      const ask = depth !== 'rules' && limits.claude && !(own.topic && own.subject); if (ask) { checking = new AbortController(); $('skip').hidden = false; $('askstatus').textContent = 'Claude is checking what kind of question this is. The chart keeps the moment you pressed the button.'; }
+      const found = await d.decide({ question, background, pick, ask, signal: checking?.signal }); if (!found) { $('topic').options[0].textContent = 'Choose the kind'; $('topic').value = ''; fitTopic(); throw Object.assign(new Error('The app cannot tell what kind of question this is. Choose the kind, then cast the chart.'), { field: 'topic' }); }
+      $('skip').hidden = true; $('askstatus').textContent = ''; await new Promise((r) => setTimeout(r, 30)); const ctx = { ...found.ctx, ...(limit ? { limitDays: Math.round(limit * 10) / 10 } : {}), ...($('houses').value ? { houseSystem: $('houses').value } : {}) };
+      const { record, saving } = await d.cast({ question, background, topic: found.topic, ctx, kind: found.kind, moment: { jd: m.jd, lat: m.lat, lon: m.lon }, clock: m.clock, whenText: m.whenText, offset: m.offset, place: at.label, depth, web, images: pictures.map(({ blob, name }) => ({ blob, name })) });
       saving.then((trouble) => { if (trouble) { say(`This chart was not saved. ${explain(trouble)}`); return; } const lost = d.find(record.id)?.picturesLost; if (lost) say('The pictures are used for this reading but could not be saved with the chart.'); });
-      d.prefer({ place: spot, depth, houses: $('houses').value }); go(`chart-${record.id}`); if (depth !== 'rules' && platform.hosted) d.read(record.id, { mode: depth, web });
+      d.prefer({ place: at, depth, houses: $('houses').value, ...(own.me && ctx.subject === 1 ? { me: $('me').value } : {}) }); go(`chart-${record.id}`); if (depth !== 'rules' && platform.hosted) d.read(record.id, { mode: depth, web });
       reset();
-    } catch (err) { stop(err.message ?? explain(err), err.field); } finally { busy = false; $('cast').disabled = false; $('cast').textContent = 'Cast the chart'; }
+    } catch (err) { stop(err.message ?? explain(err), err.field); } finally { busy = false; checking = null; $('skip').hidden = true; $('askstatus').textContent = ''; $('cast').disabled = false; $('cast').textContent = 'Cast the chart'; }
   });
-  function reset() { for (const id of ['question', 'background', 'limit', 'me', 'them']) $(id).value = ''; $('topic').value = ''; $('subject').value = '1'; $('when-now').checked = true; $('settime').hidden = true; $('date').value = ''; $('web').checked = false; $('zonemode').value = 'zone'; $('offset').hidden = $('oldstyle').hidden = true; touched = named = false; for (const x of pictures) URL.revokeObjectURL(x.url); pictures = []; shots(); $('shotnote').textContent = ''; fitTopic(); }
+  $('skip').addEventListener('click', () => checking?.abort());
+  function reset() { for (const id of ['question', 'background', 'limit']) $(id).value = ''; for (const k of Object.keys(own)) own[k] = false; was = ''; longest = 0; $('topic').options[0].textContent = 'Type your question first'; $('topic').value = ''; $('when-now').checked = true; $('settime').hidden = true; $('date').value = ''; $('web').checked = false; $('zonemode').value = 'zone'; $('offset').hidden = $('oldstyle').hidden = true; for (const x of pictures) URL.revokeObjectURL(x.url); pictures = []; shots(); $('shotnote').textContent = ''; fitTopic(); }
 
-  function usual(prefs) { if (prefs?.depth && !visibleChoice) $(`depth-${prefs.depth}`)?.click(); if (prefs?.houses) $('houses').value = prefs.houses; if (prefs?.place && !spot && !$('place').value && !$('coords').value) { spot = prefs.place; if (prefs.exact && prefs.place.how !== undefined) { $('where-exact').checked = true; $('townbox').hidden = true; $('coords').hidden = false; $('coords').value = prefs.exact; } else $('place').value = spot.label; describeSpot(); tick(); drawSky(); } }
+  function usual(prefs) { if (prefs?.depth && !visibleChoice) $(`depth-${prefs.depth}`)?.click(); if (prefs?.houses) $('houses').value = prefs.houses; if (prefs?.place && !spot && !$('place').value && !$('coords').value) { spot = prefs.place; if (prefs.exact && prefs.place.how !== undefined) { $('where-exact').checked = true; $('townbox').hidden = true; $('coords').hidden = false; $('coords').value = prefs.exact; } else $('place').value = spot.label; describeSpot(); tick(); drawSky(); } fitPerson(); }
   let visibleChoice = false; for (const id of ['depth-full', 'depth-quick', 'depth-rules']) $(id).addEventListener('input', () => { visibleChoice = true; });
   function weigh(books) { if (!books.length) return; const n = books.reduce((s, b) => s + b.parts, 0), pages = books.reduce((s, b) => s + b.pageCount, 0); $('fullnote').textContent = `${pages.toLocaleString('en-US')} pages in ${n} requests, then the judgement. It uses a lot of your Claude plan and takes several minutes.`; }
   desk.then((d) => { ready = d; d.on((what) => { if (what === 'prefs') usual(d.state.prefs); if (what === 'books') weigh(d.state.books); }); usual(d.state.prefs); weigh(d.state.books); tick(); drawSky(); }, () => {});
@@ -154,7 +170,7 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
 
   return {
     enter() { visible = true; tick(); if (sky) hourColour(sky.chart); drawSky(); }, leave() { visible = false; },
-    state: () => ({ fields: Object.fromEntries(FIELDS.map((id) => [id, $(id).value])), choices: Object.fromEntries(CHOICES.map((n) => [n, chosen(n)])), checks: Object.fromEntries(CHECKS.map((id) => [id, $(id).checked])), touched, named, spot }),
-    restore(s) { if (!s?.fields?.question && !s?.fields?.background) return; $('topic').value = s.fields.topic ?? ''; fitTopic(); for (const [id, v] of Object.entries(s.fields)) if ($(id)) $(id).value = v; for (const [n, v] of Object.entries(s.choices ?? {})) { const x = document.querySelector(`input[name="${n}"][value="${v}"]`); if (x) x.checked = true; } for (const [id, v] of Object.entries(s.checks ?? {})) $(id).checked = v; touched = !!s.touched; named = !!s.named; spot = s.spot ?? null; $('settime').hidden = chosen('when') !== 'set'; $('townbox').hidden = exact(); $('coords').hidden = !exact(); $('offset').hidden = $('zonemode').value !== 'offset'; $('oldstyle').hidden = $('zonemode').value === 'zone'; fitTopic(); describeSpot(); },
+    state: () => ({ fields: Object.fromEntries(FIELDS.map((id) => [id, $(id).value])), choices: Object.fromEntries(CHOICES.map((n) => [n, chosen(n)])), checks: Object.fromEntries(CHECKS.map((id) => [id, $(id).checked])), own: { ...own }, spot }),
+    restore(s) { if (!s?.fields?.question && !s?.fields?.background) return; $('topic').value = s.fields.topic ?? ''; fitTopic(); for (const [id, v] of Object.entries(s.fields)) if ($(id)) $(id).value = v; for (const [n, v] of Object.entries(s.choices ?? {})) { const x = document.querySelector(`input[name="${n}"][value="${v}"]`); if (x) x.checked = true; } for (const [id, v] of Object.entries(s.checks ?? {})) $(id).checked = v; Object.assign(own, s.own ?? { topic: !!s.touched, subject: !!s.named }); was = words().trim(); longest = was.length; spot = s.spot ?? null; $('settime').hidden = chosen('when') !== 'set'; $('townbox').hidden = exact(); $('coords').hidden = !exact(); $('offset').hidden = $('zonemode').value !== 'offset'; $('oldstyle').hidden = $('zonemode').value === 'zone'; fitTopic(); describeSpot(); },
   };
 }

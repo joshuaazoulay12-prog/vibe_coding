@@ -6,6 +6,8 @@
 .scale i{position:absolute;top:0;height:16px;width:var(--w)}
 .scale .yes{left:50%;background:currentColor}.scale .no{right:50%;border:2px solid currentColor}
 .scale b{position:absolute;bottom:calc(100% + 3px);translate:-50% 0;font:400 30px/1 var(--title)}
+.scale.worded{display:grid;grid-template-columns:1fr 1fr;gap:7px 24px;align-items:start;line-height:1.25}.scale.worded .rule{grid-area:1/1/2/3}.scale.worded .end:last-child{text-align:end}
+.change summary{font-weight:500}.change form{padding-block:6px 4px}
 .lean{position:relative;display:inline-block;width:112px;height:12px;margin-inline-end:8px;vertical-align:-1px;background:linear-gradient(currentColor,currentColor) 50% 0/1px 100% no-repeat}
 .lean i{position:absolute;top:0;bottom:0;width:var(--w);min-width:3px}.lean .yes{left:50%;background:currentColor}.lean .no{right:50%;border:2px solid currentColor}
 .status{display:grid;gap:12px;justify-items:start}.status:empty{display:none}

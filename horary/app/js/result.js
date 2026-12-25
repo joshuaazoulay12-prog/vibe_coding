@@ -3,10 +3,11 @@
 import { $, h, prose, show } from './dom.js';
 import { mountFigure } from './figure.js';
 import { account, chartTables } from './heavens.js';
-import { count, lean, outcomeWord, scale, signed, table, twoStep, verdictLine } from './pieces.js';
+import { asksHouse, asksSides, count, houseList, judgedAs, kindOptions, lean, outcomeWord, personOptions, scale, sideOptions, sidesOf, signed, table, twoStep, verdictLine } from './pieces.js';
 import { SCHOOLS, schoolById } from './schools.js';
-import { SUBJECTS, topicById } from './topics.js';
-import { answerWords } from './voice.js';
+import { topicById } from './topics.js';
+import { contextFor, guessHouse, guessPerson } from './guess.js';
+import { answerWords, bare, inUnits } from './voice.js';
 import { bandWord } from './confidence.js';
 import { formatWhen } from './time.js';
 import { asText } from './report.js';
@@ -17,18 +18,39 @@ const BOXES = ['reading', 'more', 'reasons', 'remarks', 'when', 'where', 'sure',
 const longDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
 export function mountChart({ desk, platform, say, explain, go, hourColour }) {
-  const root = $('view-chart'); let d = null, id = null, opened = null, figure = null, data = null, lens = '', visible = false, limits = null, box = {}, web = false, settledKey = '', asking = null, built = null;
+  const root = $('view-chart'); let d = null, id = null, opened = null, figure = null, data = null, lens = '', visible = false, limits = null, box = {}, web = false, settledKey = '', asking = null, changing = null, built = null;
   const rec = () => d.find(id), run = () => d.state.runs.get(id), topic = () => topicById(rec().topic), section = (title, ...kids) => [h('h2', null, title), ...kids];
   const shown = () => (lens ? opened.result.lenses.find((l) => l.school.id === lens) : null), sky = () => shown()?.chart ?? opened.chart, seats = () => shown()?.significators ?? opened.result.significators;
 
   // ---- The answer ----
   function answer() {
-    const r = rec(), t = topic(), about = SUBJECTS.find((x) => x.house === r.ctx.subject);
-    show(box.answer, h('p', { class: 'question' }, r.question), h('h1', null, verdictLine(r)), scale(r.answer, r.confidence),
-      h('p', { class: 'lede' }, `Confidence ${r.confidence} of 100: ${bandWord(r.confidence)} testimony, ${r.complete ? 'from the rules and the books together' : 'from the rules alone'}.${r.lead?.lilly ? ` Time shown: about ${r.lead.amount.toFixed(0)} ${[...new Set(r.lead.lilly)].join(' or ')}.` : ''}`),
+    const r = rec();
+    show(box.answer, h('p', { class: 'question' }, r.question), h('h1', null, verdictLine(r)), scale(r.answer, r.confidence, sidesOf(r)),
+      h('p', { class: 'lede' }, `Confidence ${r.confidence} of 100: ${bandWord(r.confidence)} testimony, ${r.complete ? 'from the rules and the books together' : 'from the rules alone'}.${r.lead?.lilly ? ` Time shown: ${inUnits(r.lead.amount, r.lead.lilly)}.` : ''}`),
       r.actual ? h('p', null, h('strong', null, `${outcomeWord[r.outcome]}.`), ` What happened: ${d.happenedWords(r)}.`) : null, box.status,
       h('div', { class: 'buttons' }, h('button', { type: 'button', on: { click: () => { box.outcome.scrollIntoView({ block: 'start' }); box.outcome.querySelector('input,button')?.focus({ preventScroll: true }); } } }, r.actual ? 'See what was recorded' : 'Record what happened'), h('button', { type: 'button', on: { click: saveText } }, 'Save as text')),
-      h('p', { class: 'hint' }, `Asked ${r.whenText}, ${r.place}. Judged as \u201C${t.label}\u201D${r.ctx.subject > 1 && about ? `, about ${about.label[0].toLowerCase()}${about.label.slice(1)}` : r.ctx.house && t.houses ? `, ${t.houses.find((x) => x.house === r.ctx.house)?.label.toLowerCase() ?? ''}` : ''}.`), r.background ? h('p', { class: 'hint' }, r.background) : null);
+      h('p', { class: 'hint' }, `Asked ${r.whenText}, ${r.place}. ${judgedAs(r)}`), r.background ? h('p', { class: 'hint' }, r.background) : null, change());
+  }
+  /** Another kind of question or another person for the same moment. The form is made once, so that news from the desk does not wipe what is being chosen. */
+  function change() {
+    const r = rec(); if (r.actual) return null; const c = r.ctx;
+    if (!changing) {
+      const mine = id, field = (key, label, options) => { const select = h('select', { id: `new${key}`, on: { change: () => { if (key === 'kind') fit(); else if (key === 'person') sexed(); } } }, options); return { select, box: h('div', { class: 'field' }, h('label', { for: `new${key}` }, label), select) }; }, sex = () => [['', 'Rather not say'], ['man', 'A man'], ['woman', 'A woman']].map(([v, text]) => h('option', { value: v }, text));
+      const f = { kind: field('kind', 'Kind of question', kindOptions()), person: field('person', 'Who it is about', personOptions()), house: field('house', 'House of the matter'), sides: field('sides', 'Who is against whom', sideOptions()), me: field('me', 'You are', sex()), them: field('them', 'The other person is', sex()) }, note = h('p', { class: 'hint' }), wrong = h('p', { class: 'problem', role: 'alert' }), send = h('button', { class: 'go' }, 'Judge it again'); let offered = null;
+      const picked = () => topicById(f.kind.select.value), about = () => Number(f.person.select.value), sexed = () => { f.me.box.firstChild.textContent = about() === 1 ? 'You are' : 'The one you ask for is'; };
+      const fit = (first) => {
+        const t = picked(), list = houseList(t); f.house.box.hidden = !asksHouse(t); f.sides.box.hidden = !asksSides(t); f.me.box.hidden = f.them.box.hidden = !t.lover; f.house.box.firstChild.textContent = t.housesLabel ?? 'House of the matter'; f.person.select.options[0].textContent = personOptions(t)[0].textContent;
+        if (list !== offered) { offered = list; show(f.house.select, list.map((x) => h('option', { value: x.house }, x.label))); f.house.select.value = String((first && c.house) || guessHouse(r.question, t.id) || list[0].house); }
+        if (!first && t.away && about() === 1) f.person.select.value = String(guessPerson(r.question, t.id).house); sexed();
+      };
+      f.kind.select.value = r.topic; f.person.select.value = String(c.subject); f.sides.select.value = c.sides ?? 'us'; f.me.select.value = c.me ?? ''; f.them.select.value = c.them ?? ''; fit(true);
+      const form = h('form', { on: { submit: async (e) => {
+        e.preventDefault(); if (send.disabled) return; send.disabled = true; wrong.textContent = ''; const now = rec().ctx, subject = about(), t = picked();
+        try { await d.rejudge(mine, { topic: t.id, ctx: contextFor(r.question, t.id, { subject, called: subject === now.subject ? now.called : undefined, house: Number(f.house.select.value), sides: f.sides.select.value, me: f.me.select.value, them: f.them.select.value }) }); if (mine === id && visible) { lens = ''; lots = null; await fetchReading(); build(); const title = box.answer.querySelector('h1'); title.tabIndex = -1; title.focus(); } } catch (err) { wrong.textContent = explain(err); } finally { send.disabled = false; }
+      } } }, h('div', { class: 'pair' }, Object.values(f).map((x) => x.box)), note, wrong, h('div', { class: 'buttons' }, send));
+      changing = { note, node: h('details', { class: 'change' }, h('summary', null, 'Change the kind or the person'), form) };
+    }
+    changing.note.textContent = `The moment and the place stay as they are.${r.reading ? ' The reading of the books was made for the old kind, so it is removed.' : run()?.busy ? ' The reading of the books starts again.' : ''}`; return changing.node;
   }
   async function saveText() { try { await platform.save(`horary-${id}.txt`, asText(opened, data, d.happenedWords(rec()))); } catch (e) { say(explain(e)); } }
 
@@ -63,10 +85,10 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
   function cites(ids, notes) { const found = ids.map((x) => notes.get(x)).filter(Boolean); return found.length ? h('details', { class: 'cites' }, h('summary', null, [...new Set(found.map((n) => n.cite))].join(', ')), found.map(quote)) : null; }
   function reading() {
     const r = rec(), x = run(); if (x && (x.busy || x.parts.length)) { box.reading.hidden = false; return progress(); }
-    const v = data?.verdict; box.reading.hidden = !v; if (!v) return; const notes = new Map(data.notes.map((n) => [n.id, n])), points = (list) => (list.length ? h('ul', { class: 'points' }, list.map((p) => h('li', null, p.text, cites(p.notes, notes)))) : h('p', { class: 'hint' }, 'Nothing.')), extra = (title, text) => (text ? h('div', null, h('h3', null, title), h('div', null, prose(text))) : null), books = [...new Set(data.notes.map((n) => n.book))];
-    show(box.reading, section('The reading', h('p', { class: 'lede' }, v.headline), h('p', { class: 'hint' }, `By itself the reading says ${v.answer === 'unclear' ? 'the testimony is balanced' : v.answer}, ${v.confidence} of 100. ${count(data.log?.parts.reduce((s, p) => s + p.pages, 0) ?? r.reading?.pages ?? 0, 'page')} read ${formatWhen(Date.parse(data.at) / 86400000 + 2440587.5, Intl.DateTimeFormat().resolvedOptions().timeZone)}. Open a page number to see the passage it rests on.`), v.cut ? h('p', { class: 'problem' }, 'Claude\u2019s answer was cut short, so the last sections are missing. Read the books again to get them.') : null),
+    const v = data?.verdict, sides = sidesOf(r); box.reading.hidden = !v; if (!v) return; const notes = new Map(data.notes.map((n) => [n.id, n])), points = (list) => (list.length ? h('ul', { class: 'points' }, list.map((p) => h('li', null, p.text, cites(p.notes, notes)))) : h('p', { class: 'hint' }, 'Nothing.')), extra = (title, text) => (text ? h('div', null, h('h3', null, title), h('div', null, prose(text))) : null), books = [...new Set(data.notes.map((n) => n.book))];
+    show(box.reading, section('The reading', h('p', { class: 'lede' }, v.headline), h('p', { class: 'hint' }, `By itself the reading says ${v.answer === 'unclear' ? 'the testimony is balanced' : sides[v.answer]}, ${v.confidence} of 100. ${count(data.log?.parts.reduce((s, p) => s + p.pages, 0) ?? r.reading?.pages ?? 0, 'page')} read ${formatWhen(Date.parse(data.at) / 86400000 + 2440587.5, Intl.DateTimeFormat().resolvedOptions().timeZone)}. Open a page number to see the passage it rests on.`), v.cut ? h('p', { class: 'problem' }, 'Claude\u2019s answer was cut short, so the last sections are missing. Read the books again to get them.') : null),
       h('div', { class: 'essay' }, v.sections.map((s) => h('div', null, h('h3', null, s.title), h('div', null, prose(s.text), cites(s.notes, notes)))), extra('The likely time', v.timing), extra('What you can do', v.advice), extra('Your pictures', v.pictures), extra('Where it weighs things differently from the rules', v.overrule)),
-      h('div', { class: 'fields' }, h('div', null, h('h3', null, 'Speaks for yes'), points(v.for)), h('div', null, h('h3', null, 'Speaks for no'), points(v.against))),
+      h('div', { class: 'fields' }, h('div', null, h('h3', null, `Speaks for ${sides.yes}`), points(v.for)), h('div', null, h('h3', null, `Speaks for ${sides.no}`), points(v.against))),
       v.web ? h('div', { class: 'prose' }, h('h3', null, 'Looked up on the web'), prose(v.web), v.sources.map((s) => h('p', null, h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.title)))) : null,
       h('details', { class: 'part-of' }, h('summary', null, `All ${count(data.notes.length, 'passage')} that apply to this chart`), books.map((b) => { const list = data.notes.filter((n) => n.book === b); return [h('h3', null, d.state.books.find((x) => x.id === b)?.title ?? list[0].cite.split(/ (?:file )?p\./)[0]), list.map(quote)]; })),
       platform.hosted ? twoStep('Read the books again', 'This replaces the reading above and uses your Claude plan again.', 'Read again', async () => { start(data.mode ?? 'full'); }) : null);
@@ -91,9 +113,9 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
   // ---- What the rules say ----
   const from = (refs) => refs.join('; ');
   function reasons() {
-    const r = rec(), one = shown(), list = one ? one.testimonies : r.testimonies, total = one ? one.score : r.score, counted = r.lenses.filter((l) => l.counted).length;
-    show(box.reasons, section(one ? `Reasons by the method of ${one.school.name}` : 'Reasons from the rules', h('p', { class: 'prose' }, `Every rule this chart meets, with the page it comes from (CA is Lilly\u2019s Christian Astrology). A filled bar speaks for yes, an outlined bar for no. Together they come to ${signed(total)}. The weights are this app\u2019s own scale${Object.keys(r.weights ?? {}).length ? ', adjusted by how your own charts turned out' : ''}; the books give none.${one && one.school.status !== 'book' ? ` These are the rules of the four attached books with the settings ${one.school.name} is generally known for, because ${one.counted ? 'the rules were written before you added this astrologer\u2019s book' : 'no book by this astrologer is on the shelf'}.` : ''}`)),
-      table([['Weight', 'weigh'], ['Reason', 'name'], ['Where from'], ...(one ? [] : [[`Found by, of ${counted}`]])], list.map((t) => [h('span', { class: 'nowrap' }, lean(t.points), ` ${signed(t.points)}`), t.text, from(t.refs), ...(one ? [] : [t.schools.length === counted ? 'All' : t.schools.map((x) => schoolById(x)?.name.split(' ').at(-1)).join(', ')])])));
+    const r = rec(), sides = sidesOf(r), one = shown(), list = one ? one.testimonies : r.testimonies, total = one ? one.score : r.score, counted = r.lenses.filter((l) => l.counted).length;
+    show(box.reasons, section(one ? `Reasons by the method of ${one.school.name}` : 'Reasons from the rules', h('p', { class: 'prose' }, `Every rule this chart meets, with the page it comes from (CA is Lilly\u2019s Christian Astrology). A filled bar speaks for ${sides.yes}, an outlined bar for ${sides.no}. Together they come to ${signed(total)}. The weights are this app\u2019s own scale${Object.keys(r.weights ?? {}).length ? ', adjusted by how your own charts turned out' : ''}; the books give none.${one && one.school.status !== 'book' ? ` These are the rules of the four attached books with the settings ${one.school.name} is generally known for, because ${one.counted ? 'the rules were written before you added this astrologer\u2019s book' : 'no book by this astrologer is on the shelf'}.` : ''}`)),
+      table([['Weight', 'weigh'], ['Reason', 'name'], ['Where from'], ...(one ? [] : [[`Found by, of ${counted}`]])], list.map((t) => [h('span', { class: 'nowrap' }, lean(t.points, 6, sides), ` ${signed(t.points)}`), t.text, from(t.refs), ...(one ? [] : [t.schools.length === counted ? 'All' : t.schools.map((x) => schoolById(x)?.name.split(' ').at(-1)).join(', ')])])));
   }
   function remarks() {
     const one = shown(), list = one ? one.extra.notes : opened.result.extra.notes; box.remarks.hidden = !list.length; if (!list.length) return;
@@ -101,21 +123,21 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
   }
   function when() {
     const r = rec(), L = r.lead; box.when.hidden = !r.timings?.length; if (box.when.hidden) return; const units = (a) => (a ? [...new Set(a)].join(' or ') : '');
-    show(box.when, section('When'), h('div', { class: 'prose' }, h('p', null, L ? `The main measure is the ${L.amount.toFixed(1)}\u00B0 that ${L.planet === 'Sun' || L.planet === 'Moon' ? `the ${L.planet}` : L.planet ?? 'the faster planet'} has to travel. One degree stands for one unit of time: about ${L.amount.toFixed(0)} ${units(L.lilly)} on Lilly\u2019s scale${units(L.houlding) === units(L.lilly) ? ' and on Houlding\u2019s' : `, or ${units(L.houlding)} on Houlding\u2019s`}.${L.exact ? ` In the sky itself it is exact ${formatWhen(L.exact, r.clock)}.` : ''}` : 'No single measure of time stands out, because nothing clearly brings the matter about. These are the spans the books would look at.')),
+    show(box.when, section('When'), h('div', { class: 'prose' }, h('p', null, L ? `The main measure is the ${L.amount.toFixed(1)}\u00B0 that ${L.planet === 'Sun' || L.planet === 'Moon' ? `the ${L.planet}` : L.planet ?? 'the faster planet'} has to travel. One degree stands for one unit of time: ${inUnits(L.amount, L.lilly)} on Lilly\u2019s scale${units(L.houlding) === units(L.lilly) ? ' and on Houlding\u2019s' : `, or ${units(L.houlding)} on Houlding\u2019s`}.${L.exact ? ` In the sky itself it is exact ${formatWhen(L.exact, r.clock)}.` : ''}` : 'No single measure of time stands out, because nothing clearly brings the matter about. These are the spans the books would look at.')),
       table([['What has to happen', 'name'], ['Degrees', 'num'], ['Lilly\u2019s unit'], ['Houlding\u2019s unit'], ['In the sky itself'], ['Where from']], r.timings.map((t) => [t.text, t.amount.toFixed(1), units(t.lilly), units(t.houlding), t.exact ? `${formatWhen(t.exact, r.clock)}` : '', from(t.refs)])));
   }
   function where() { const w = opened.describe; box.where.hidden = !w; if (w) show(box.where, section(w.title), table([['Sign', 'name'], ['What it says'], ['Where from']], w.rows.map((x) => [h('strong', null, x.label), x.text, from(x.refs)]))); }
   function sure() {
     const r = rec();
     show(box.sure, section('How sure this is'), h('p', { class: 'prose' }, 'The confidence measures how strongly everything points one way. It is not a proven chance of being right. Your own record of outcomes, on the Charts page, is the test of that.'),
-      table([['Part of the figure', 'name'], ['Value', 'num'], ['Why']], [...r.factors.map((f) => [h('strong', null, f.label), f.value === null ? '' : f.kind === 'scale' ? `\u00D7 ${f.value.toFixed(2)}` : f.value.toFixed(2), f.text]), [h('strong', null, 'Together'), h('strong', null, `${r.confidence} of 100`), r.complete ? 'Half from the rules and half from the reading, each counted toward yes or toward no, then multiplied by the figures under them.' : 'The rules, multiplied by the figures under them and by 0.9 until the books are read.']]),
+      table([['Part of the figure', 'name'], ['Value', 'num'], ['Why']], [...r.factors.map((f) => [h('strong', null, f.label), f.value === null ? '' : f.kind === 'scale' ? `\u00D7 ${f.value.toFixed(2)}` : f.value.toFixed(2), f.text]), [h('strong', null, 'Together'), h('strong', null, `${r.confidence} of 100`), r.complete ? 'Half from the rules and half from the reading, each counted for its own side, then multiplied by the figures under them.' : 'The rules, multiplied by the figures under them and by 0.9 until the books are read.']]),
       r.cautions.length ? [h('h3', null, 'Warnings before judgement'), h('ul', { class: 'points' }, r.cautions.map((c) => h('li', null, `${c.text} `, h('span', { class: 'hint' }, from(c.refs)))))] : null);
   }
   function methods() {
-    const r = rec(), v = data?.verdict, said = (name) => v?.methods.find((m) => name.toLowerCase().includes(m.author.toLowerCase().split(/\s+/).at(-1))), word = (x) => (Math.abs(x) < 0.75 ? 'Unclear' : x > 0 ? 'Yes' : 'No');
+    const r = rec(), v = data?.verdict, said = (name) => v?.methods.find((m) => name.toLowerCase().includes(m.author.toLowerCase().split(/\s+/).at(-1))), words = answerWords(topic(), r.ctx), sides = sidesOf(r), long = (side) => (side === 'unclear' ? 'Unclear' : !sides.worded ? (side === 'yes' ? 'Yes' : 'No') : bare(words[side])), word = (x) => long(Math.abs(x) < 0.75 ? 'unclear' : x > 0 ? 'yes' : 'no');
     const basis = (s, counted) => (s.status === 'book' ? 'Rules taken from the attached book.' : `${counted ? 'You added this book, so the method is counted. ' : 'Not counted, because no book by this author is on the shelf. '}${s.note}`);
     show(box.methods, section('Each astrologer\u2019s method'), h('p', { class: 'prose' }, 'The same moment, cast and judged nine ways. Choose a name under the figure to see the whole chart drawn and judged that way.'),
-      table([['Astrologer', 'name'], ['By the rules', 'weigh'], ...(v ? [['By the book\u2019s own words']] : []), ['What this rests on']], SCHOOLS.map((s) => { const l = r.lenses.find((x) => x.id === s.id), m = said(s.name); return [h('strong', null, s.name), h('span', { class: 'nowrap' }, lean(l.score, 12), ` ${word(l.score)}`), ...(v ? [m ? `${m.answer[0].toUpperCase()}${m.answer.slice(1)}. ${m.why}` : ''] : []), basis(s, l.counted)]; })));
+      table([['Astrologer', 'name'], ['By the rules', 'weigh'], ...(v ? [['By the book\u2019s own words']] : []), ['What this rests on']], SCHOOLS.map((s) => { const l = r.lenses.find((x) => x.id === s.id), m = said(s.name); return [h('strong', null, s.name), sides.worded ? [lean(l.score, 12, sides), h('small', null, word(l.score))] : h('span', { class: 'nowrap' }, lean(l.score, 12), ` ${word(l.score)}`), ...(v ? [m ? `${long(m.answer)}. ${m.why}` : ''] : []), basis(s, l.counted)]; })));
   }
   function heavens() { const S = seats(), open = new Set([...box.sky.querySelectorAll('details[open]>summary')].map((x) => x.textContent)), parts = chartTables(sky(), { clock: rec().clock, roles: S.roles, pair: [S.querent, S.quesited], school: shown()?.school.name ?? opened.result.lead.school.name }); for (const p of parts) if (open.has(p.firstChild.textContent)) p.open = true; show(box.sky, section(shown() ? `The chart in full, the way of ${shown().school.name}` : 'The chart in full'), parts); }
 
@@ -161,7 +183,7 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
 
   // ---- Putting it together ----
   function build() {
-    figure?.stop(); figure = null; settledKey = ''; asking = null; opened = d.open(id); box = { answer: h('div', { class: 'stackit' }), status: h('div', { class: 'status', 'aria-live': 'polite' }), figure: h('div'), touched: h('div', { class: 'touched', 'aria-live': 'polite' }), controls: h('div', { class: 'controls' }), ...Object.fromEntries(BOXES.map((k) => [k, h('section')])) };
+    figure?.stop(); figure = null; settledKey = ''; asking = null; changing = null; opened = d.open(id); box = { answer: h('div', { class: 'stackit' }), status: h('div', { class: 'status', 'aria-live': 'polite' }), figure: h('div'), touched: h('div', { class: 'touched', 'aria-live': 'polite' }), controls: h('div', { class: 'controls' }), ...Object.fromEntries(BOXES.map((k) => [k, h('section')])) };
     show(root, h('div', { class: 'band' }, h('div', { class: 'wrap two' }, box.answer, h('div', { class: 'beside' }, box.figure, box.touched, box.controls))), h('div', { class: 'paper wrap' }, BOXES.map((k) => box[k]))); built = id;
     hourColour(opened.chart); draw(); controls(); refresh();
   }

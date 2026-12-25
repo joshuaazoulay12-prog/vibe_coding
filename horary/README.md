@@ -25,14 +25,15 @@ The Method page of the app says what the tests showed.
 | `app/js/ephemeris.js`, `time.js`, `places.js`, `sky.js`, `chart.js`, `tables.js` | From a clock time and a place to a finished chart |
 | `app/js/topics.js`, `judge.js`, `paths.js`, `describe.js`, `schools.js` | The kinds of question, the rules the books share, how two planets come together, and the nine astrologers |
 | `app/js/lilly.js`, `lilly-terms.js`, `lilly-1-6.js`, `lilly-7.js`, `lilly-8-12.js` | Lilly's own rules, house by house, each with its printed page |
-| `app/js/voice.js` | Speaks about the right person when the question is about somebody else |
+| `app/js/guess.js` | First guess, from the words, of the kind of question, the person it is about and whether it is put the other way round. Claude checks it (`reader.js`), and it can be changed on the chart |
+| `app/js/voice.js` | Speaks about the right person, and answers in the terms of the question |
 | `app/js/reader.js`, `library.js`, `books.js`, `facts.js` | The full-book reading, the check of every quotation against its page, and adding a book |
 | `app/js/confidence.js`, `learn.js` | The 0 to 100 figure, and what recorded outcomes change |
 | `app/js/desk.js`, `store.js`, `platform.js` | The work behind the screens, saving, and what the page may use where it runs |
 | `app/js/app.js`, `ask.js`, `result.js`, `folder.js`, `shelf.js`, `method.js` and the rest | The screens and the figure |
 | `ephemeris/` | Compiles the unmodified Swiss Ephemeris source to WebAssembly: `ephemeris/build.sh /path/to/swisseph3` |
 | `tools/build_places.mjs` | Builds the list of places |
-| `tests/` | `node --test tests/*.test.mjs`, 38 tests, no books needed |
+| `tests/` | `node --test tests/*.test.mjs`, 53 tests, no books needed |
 
 ## What is not here
 

@@ -9,7 +9,7 @@ import { SCHOOLS } from './schools.js';
 import { SIDES, topicById, turned } from './topics.js';
 import * as X from './paths.js';
 import { lillyRules } from './lilly.js';
-import { aboutSelf, aboutThem, answerWords, nameOf } from './voice.js';
+import { aboutSelf, aboutSides, aboutThem, answerWords, inUnits, nameOf, sideNames, sideWords } from './voice.js';
 
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 const BENEFIC = ['Jupiter', 'Venus'], MALEFIC = ['Saturn', 'Mars'];
@@ -53,7 +53,7 @@ export function judgeChart(chart, topic, ctx = {}) {
   };
   const lord = (h) => chart.houses[h].ruler;
   const subject = topic.away && (ctx.subject ?? 1) === 1 ? 7 : ctx.subject ?? 1, h = (n) => turned(subject, n); // someone away with no relation named belongs to the 7th (CA 328)
-  const self = aboutSelf(topic, { subject }), who = nameOf(topic, { subject }), voice = (text) => article(self ? text : aboutThem(text, who));
+  const self = aboutSelf(topic, { subject }), who = nameOf(topic, { subject, called: ctx.called }), names = sideNames(topic, ctx), voice = (text) => article(names ? aboutSides(text, names) : self ? text : aboutThem(text, who));
   const seats = topic.mode === 'contest' && !topic.siege ? SIDES.find((s) => s.id === ctx.sides && s.id !== 'us') : null;
   const Q = seats ? seats.houses[0] : topic.asker ? 1 : h(1);
   const H = seats ? seats.houses[1] : (topic.choose || topic.houses) && ctx.house ? h(ctx.house) : h(topic.house);
@@ -62,9 +62,9 @@ export function judgeChart(chart, topic, ctx = {}) {
   const moonHelps = moonAllowed && A !== 'Moon' && B !== 'Moon';
 
   const role = {}; const addRole = (p, r) => { (role[p] ??= []).includes(r) || role[p].push(r); };
-  addRole(A, seats && seats.houses[0] !== 1 ? `the ${seats.id}` : topic.siege ? 'the attackers' : topic.mode === 'contest' && subject === 1 ? 'your side' : who);
-  addRole(B, topic.thing);
-  if (moonHelps) addRole('Moon', topic.away ? 'the flow of events' : `also ${who}, and the flow of events`);
+  addRole(A, names ? names[0] : topic.siege ? 'the attackers' : topic.mode === 'contest' && subject === 1 ? 'your side' : who);
+  addRole(B, names ? names[1] : topic.thing);
+  if (moonHelps) addRole('Moon', topic.away || names ? 'the flow of events' : `also ${who}, and the flow of events`);
   const n = (p) => (role[p] ? `${p} (${role[p][0]})` : p);
   const inHouse = (p) => `the ${ord(P[p].house)} house`;
   const burnt = (p) => p.combust && !p.own.includes('house') && P.Sun.dignity.house !== p.name; // Frawley 24, 48, 62
@@ -76,7 +76,7 @@ export function judgeChart(chart, topic, ctx = {}) {
   const nodeIn = (house) => chart.houses[house].nodes;
   /** Signs that take long to rise: Cancer to Sagittarius, or the other six south of the equator (CA 92). */
   const slowRising = (sign) => inGroup(chart.lat < 0 ? 'shortAscension' : 'longAscension', sign);
-  const extra = { notes: [] }, remark = (label, text, refs) => { extra.notes.push({ label: self ? label : aboutThem(label, who), text: voice(text), refs }); };
+  const extra = { notes: [] }, remark = (label, text, refs) => { extra.notes.push({ label: names ? aboutSides(label, names) : self ? label : aboutThem(label, who), text: voice(text), refs }); };
   const heading = (a, b) => X.direct(chart, a, b, moonHelps);
 
   // ---------- pieces shared by many questions ----------
@@ -331,7 +331,7 @@ export function judgeChart(chart, topic, ctx = {}) {
     },
 
     contest() {
-      addRole(B, topic.siege ? 'the one holding the place' : topic.court ? 'the opponent' : 'the other side');
+      if (!names) addRole(B, topic.siege ? 'the one holding the place' : topic.court ? 'the opponent' : 'the other side');
       const [ours, others] = topic.siege ? ['the attackers', 'the place under attack'] : ['your side', 'the other side'];
       const mine = power(A, Q, topic.siege ? 0 : H), theirs = A === B ? { v: 0, why: [] } : power(B, H, Q);
       if (A !== B) {
@@ -523,7 +523,7 @@ export function judgeChart(chart, topic, ctx = {}) {
         if (block) { say('death.blocked', 'Perfection', -0.7, `${n(A)} moves toward ${n(D)}, but ${block.by} stands in the way first.`, ['Frawley 95, 97, 105']); continue; }
         danger = true; say(bond ? 'death.received' : 'death.contact', 'Perfection', bond ? 1.5 : X.isHard(d.aspect) || d.aspect === 'conjunction' ? -6 : -3.5, bond ? `${n(A)} and ${n(D)} receive each other: recovery after despair.` : `${n(A)} applies to ${n(D)} by ${d.aspect}, exact in ${span(d.days)}.`, bond ? ['CA 254'] : ['Frawley 97, 103', 'CA 255']);
       }
-      if (!danger) say('death.none', 'Perfection', own ? 1.5 : 3, `${n(A)} makes no contact with a ruler of the 8th${own ? '' : ': death is not shown'}.`, own ? ['CA 250, 283'] : ['Frawley 97, 103']);
+      if (!danger) say('death.none', 'Perfection', own ? 1.5 : 3, `${n(A)} completes no aspect with a ruler of the 8th${own ? '' : ': death is not shown'}.`, own ? ['CA 250, 283'] : ['Frawley 97, 103']);
       const p = P[A]; if (burnt(p) && p.towardSun) say('querent.toSun', 'Condition', hosted(p) ? -2 : -4, `${n(A)} is moving into the Sun${hosted(p) ? ', which receives it: a little hope remains' : ''}.`, hosted(p) ? ['CA 256'] : ['CA 113, 256, 300', 'Warnock 126']); else if (p.underBeams && p.towardSun) say('querent.toSun', 'Condition', -3, `${n(A)} is under the beams and going to combustion.`, ['CA 256', 'Warnock 126']); else if (p.combust && !p.towardSun) say('querent.fromSun', 'Condition', 1.5, `${n(A)} is leaving the Sun: the worst is passing.`, ['CA 405']);
       const w = worth(p); say(w > 0 ? 'querent.dignified' : 'querent.debilitated', 'Condition', (w / 3) * 2.2, `${n(A)} is ${worthWords(p)}.`, ['CA 253 to 254']);
       if ([4, 6, 8, 12].includes(p.house)) say('querent.weakHouse', 'Condition', p.house === 8 ? -2.4 : -1.2, `${n(A)} is in ${inHouse(A)}.`, ['CA 255', 'Houlding 75']); else if ([1, 10, 11, 5, 3].includes(p.house)) say('querent.goodHouse', 'Condition', 1.2, `${n(A)} is in ${inHouse(A)}.`, ['CA 254']);
@@ -660,7 +660,7 @@ export function judgeChart(chart, topic, ctx = {}) {
     const me = NATURAL[ctx.me], them = NATURAL[ctx.them], out = [];
     if (!me && !them) return [A, B].some((x) => x === 'Venus' || x === 'Sun') ? [] : [{ a: 'Venus', b: 'Sun', w: 0.3 }];
     const mine = me && me !== B && me !== them ? me : null, theirs = them && them !== A && them !== me ? them : null;
-    if (mine && mine !== A) addRole(mine, `${who} as a ${ctx.me}`); if (theirs && theirs !== B) addRole(theirs, `the other person as a ${ctx.them}`);
+    if (mine && mine !== A) addRole(mine, `${who} as a ${ctx.me}`); if (theirs && theirs !== B) addRole(theirs, `${topic.id === 'faithful' ? topic.thing : 'the other person'} as a ${ctx.them}`);
     if (theirs) out.push({ a: A, b: theirs, w: 0.7 }); if (mine) out.push({ a: mine, b: B, w: 0.6 }); if (mine && theirs) out.push({ a: mine, b: theirs, w: 0.5 });
     return out;
   }
@@ -708,7 +708,7 @@ export function judgeChart(chart, topic, ctx = {}) {
   const pace = timingPath?.travel !== undefined && timingPath.kind !== 'separated' ? X.timing(chart, timingPath, topic.units) : null;
   if (ctx.limitDays && pace) {
     const soonest = pace.amount * UNIT_DAYS[pace.lilly[0]], fits = soonest <= ctx.limitDays * 1.15;
-    say(fits ? 'limit.within' : 'limit.beyond', 'Timing', fits ? 0.5 : topic.mode === 'survive' ? 4 : -9, `About ${pace.amount.toFixed(0)} ${pace.lilly[0]} are needed and the limit is ${span(ctx.limitDays)}: ${fits ? 'it fits' : 'too late'}.`, ['Frawley 32, 95', 'CA 175 to 176']);
+    say(fits ? 'limit.within' : 'limit.beyond', 'Timing', fits ? 0.5 : topic.mode === 'survive' ? 4 : -9, `It needs ${inUnits(pace.amount, [pace.lilly[0]])} and the limit is ${span(ctx.limitDays)}: ${fits ? 'it fits' : 'too late'}.`, ['Frawley 32, 95', 'CA 175 to 176']);
   }
 
   /** Every span of degrees the books would read as time: aspects to come, and degrees left in a sign. */
@@ -731,7 +731,7 @@ export function judgeChart(chart, topic, ctx = {}) {
   const lead = pace ?? (topic.mode === 'release' ? when.find((t) => t.kind === 'sign' && t.planet === A) : topic.mode === 'when' ? when.find((t) => t.kind === 'sign' && t.planet === B) : null) ?? null;
   return {
     score, testimonies: testimonies.sort((a, b) => Math.abs(b.points) - Math.abs(a.points)),
-    significators: { querent: A, quesited: B, querentHouse: Q, quesitedHouse: H, moon: moonHelps, roles: self ? role : Object.fromEntries(Object.entries(role).map(([p, list]) => [p, list.map((r) => aboutThem(r, who))])) },
+    significators: { querent: A, quesited: B, querentHouse: Q, quesitedHouse: H, moon: moonHelps, about: names ? names[0] : topic.siege ? 'the attackers' : who, roles: self || names ? role : Object.fromEntries(Object.entries(role).map(([p, list]) => [p, list.map((r) => aboutThem(r, who))])) },
     timing: lead, timings: when, path: timingPath, extra,
     cautions: uses.strictures ? cautions(chart, topic, { A, B, Q, H, uses }) : [],
   };
@@ -768,19 +768,22 @@ export function judge(eph, moment, topicId, ctx = {}) {
     return { school, counted, chart, ...judgeChart(chart, topic, { ...ctx, uses: school.uses }) };
   });
   const counted = lenses.filter((l) => l.counted), score = counted.reduce((s, l) => s + l.score, 0) / counted.length;
+  // One row for one fact. The lenses often word the same aspect a little differently ("with a small reception"), so rows are
+  // joined by their rule and the words before the first colon; the wording of the lens that counts it for most is shown.
   const merged = new Map();
   for (const l of counted) for (const t of l.testimonies) {
-    const key = `${t.id}|${t.text}`, m = merged.get(key) ?? { ...t, points: 0, schools: [] };
-    m.points += t.points / counted.length; m.schools.push(l.school.id); merged.set(key, m);
+    const share = t.points / counted.length, key = [t.id.replace(/\.(?:received|blocked)/g, ''), t.text.split(': ')[0].replace(/\.$/, ''), Math.sign(t.points)].join('|'), m = merged.get(key) ?? { points: 0, schools: [], refs: [], wordings: new Map() };
+    const w = m.wordings.get(t.text) ?? { t, points: 0 }; w.points += share; m.wordings.set(t.text, w); m.points += share; if (!m.schools.includes(l.school.id)) m.schools.push(l.school.id); m.refs.push(...t.refs.filter((r) => !m.refs.includes(r))); merged.set(key, m);
   }
+  const joined = [...merged.values()].map(({ wordings, ...m }) => ({ ...[...wordings.values()].reduce((a, b) => (Math.abs(b.points) > Math.abs(a.points) ? b : a)).t, ...m }));
   const cautionMap = new Map(); for (const l of counted) for (const c of l.cautions) { const m = cautionMap.get(c.id) ?? { ...c, schools: [] }; m.schools.push(l.school.id); cautionMap.set(c.id, m); }
   const lead = counted.reduce((a, b) => (Math.sign(b.score) === Math.sign(score) && (Math.sign(a.score) !== Math.sign(score) || Math.abs(b.score) > Math.abs(a.score)) ? b : a));
   // Remarks that do not vote: those of the leading lens first, then any the others add.
-  const notes = new Map(); for (const l of [lead, ...counted.filter((x) => x !== lead)]) for (const r of l.extra.notes) if (!notes.has(r.label)) notes.set(r.label, r);
+  const told = new Set(joined.map((t) => t.text)), notes = new Map(); for (const l of [lead, ...counted.filter((x) => x !== lead)]) for (const r of l.extra.notes) if (!notes.has(r.label) && !told.has(r.text)) notes.set(r.label, r);
   return {
-    topic: { ...topic, ...answerWords(topic, ctx) }, score, answer: Math.abs(score) < 0.75 ? 'unclear' : score > 0 ? 'yes' : 'no', lenses, lead,
+    topic: { ...topic, ...answerWords(topic, ctx), sides: sideWords(topic, ctx), asked: ctx.asked }, score, answer: Math.abs(score) < 0.75 ? 'unclear' : score > 0 ? 'yes' : 'no', lenses, lead,
     agreement: counted.filter((l) => Math.sign(l.score) === Math.sign(score)).length / counted.length,
-    testimonies: [...merged.values()].sort((a, b) => Math.abs(b.points) - Math.abs(a.points)), cautions: [...cautionMap.values()],
+    testimonies: joined.sort((a, b) => Math.abs(b.points) - Math.abs(a.points)), cautions: [...cautionMap.values()],
     timing: lead.timing, timings: lead.timings, significators: lead.significators, extra: { notes: [...notes.values()] }, sky,
   };
 }
