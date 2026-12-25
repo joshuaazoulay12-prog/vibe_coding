@@ -808,10 +808,11 @@ export function cautions(chart, topic, { A, Q, H, uses }) {
 /** Runs every astrologer's lens over one moment. Only lenses backed by an attached book are counted; `countedOnly` leaves the others out. */
 export function judge(eph, moment, topicId, ctx = {}, { countedOnly = false } = {}) {
   const topic = topicById(topicId), sky = createSky(eph, moment.jd), books = ctx.books ?? [];
+  // An added book can settle how its author weighs a chart: see study.js. What it settles goes over the app's own setting.
   const lenses = SCHOOLS.filter((s) => !countedOnly || s.status === 'book' || books.includes(s.id)).map((school) => {
-    const chart = castChart(eph, moment, school.options, sky);
+    const own = ctx.lensSets?.[school.id], chart = castChart(eph, moment, { ...school.options, ...own?.options }, sky);
     const counted = school.status === 'book' || books.includes(school.id);
-    return { school, counted, chart, ...judgeChart(chart, topic, { ...ctx, uses: school.uses }) };
+    return { school, counted, chart, ...judgeChart(chart, topic, { ...ctx, uses: { ...school.uses, ...own?.uses } }) };
   });
   const counted = lenses.filter((l) => l.counted), score = counted.reduce((s, l) => s + l.score, 0) / counted.length;
   // One row for one fact. The lenses often word the same aspect a little differently ("with a small reception"), so rows are

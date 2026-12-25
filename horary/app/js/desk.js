@@ -8,28 +8,32 @@ import { contextFor, guessSubject, guessTopic } from './guess.js';
 import { aboutSelf, aboutThem, answerWords, nameOf } from './voice.js';
 import { actualSign, balance, calibration, judgeWeights, lensRecord, reliability, review, similar, trackRecord, weigher } from './learn.js';
 import { applyReview, awaiting, cleanReview, emptyMemory, forgetChart, happenedWords, recall, reviewPrompt, rulesNow, saidWords, settledOnly, tallyCharts } from './memory.js';
-import { createLibrary, removeBook, saveBook } from './books.js';
+import { createDrafts, createLibrary, removeBook, sameText, saveBook } from './books.js';
 import { fitReading, newId } from './store.js';
 import { daysUntil, deadlineIn, deadlineOf, takesDeadline, withDeadline } from './deadline.js';
 import { isSharp } from './time.js';
-import { createAsker, fitRequest, parseReply, prose, STOPS } from './asking.js';
+import { createAsker, fitRequest, oneDoor, parseReply, prose, STOPS } from './asking.js';
 import { cleanKind, kindPrompt } from './kinds.js';
 import { factText } from './facts.js';
 import { followPrompt, searchWeb } from './talk.js';
 import { chartTools, quotedPages } from './tools.js';
-import { correct } from './council.js';
+import { correct, GUIDE } from './council.js';
 import { createReading, rowsOf } from './reading.js';
 import { SCHOOLS } from './schools.js';
+import { createStudy, lensSettings } from './study.js';
 
 const plainWords = (t) => String(t).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const slim = (t) => ({ id: t.id, group: t.group, points: Math.round(t.points * 100) / 100, text: t.text, refs: t.refs, schools: t.schools });
 
 export function createDesk({ platform, eph, store, rest = () => new Promise((r) => setTimeout(r, 0)), wait }) {
-  const state = { charts: [], books: [], cases: [], prefs: {}, memory: emptyMemory(), ready: { charts: false, books: false }, stale: false, trouble: null, runs: new Map(), lessons: new Map() }, listeners = new Set(), library = createLibrary(store), pictures = new Map();
+  const state = { charts: [], books: [], cases: [], prefs: {}, memory: emptyMemory(), ready: { charts: false, books: false }, stale: false, trouble: null, runs: new Map(), lessons: new Map(), studies: new Map() }, listeners = new Set(), library = createLibrary(store), pictures = new Map();
+  // What the person waits for goes to Claude at once; the long work shares one door.
+  const calm = Object.assign(Object.create(platform), { ask: oneDoor(platform.ask) });
   const tell = (what, id) => { for (const f of listeners) f(what, id); };
   const find = (id) => state.charts.find((c) => c.id === id);
   const place = (record) => { const i = state.charts.findIndex((c) => c.id === record.id); state.charts = i < 0 ? [record, ...state.charts] : state.charts.map((c, k) => (k === i ? record : c)); };
   const lensBooks = () => [...new Set(state.books.map((b) => b.lens).filter(Boolean))];
+  const loadCases = () => store.list('cases').then((rows) => { state.cases = rows.flatMap((r) => r.cases ?? []); tell('cases'); }).catch(() => {});
   async function keep(record) { place(record); tell('chart', record.id); try { await store.set('charts', record.id, record); state.trouble = null; } catch (e) { state.trouble = e; tell('trouble'); throw e; } }
 
   function start() {
@@ -38,7 +42,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
       store.watch('charts', (rows, cached) => { state.charts = rows.sort((a, b) => String(b.made).localeCompare(String(a.made))); state.stale = cached; state.ready.charts ||= !cached || rows.length > 0; tell('charts'); }, fail),
       store.watch('books', (rows, cached) => { state.books = library.sorted(rows); state.ready.books ||= !cached || rows.length > 0; tell('books'); }, fail),
     ];
-    store.list('cases').then((rows) => { state.cases = rows.flatMap((r) => r.cases ?? []); tell('cases'); }).catch(() => {});
+    loadCases();
     store.get('settings', 'prefs').then((p) => { if (p) { state.prefs = { ...p, ...state.prefs }; tell('prefs'); } }).catch(() => {});
     store.get('settings', 'memory').then((m) => { if (m?.rules) { state.memory = { ...emptyMemory(), ...m }; tell('memory'); } }).catch(() => {});
     return () => stops.forEach((f) => f?.());
@@ -48,10 +52,10 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   const weights = (result, weight) => Object.fromEntries([...new Set(result.lenses.flatMap((l) => l.testimonies.map((t) => t.id)))].map((id) => [id, Math.round(weight(id) * 1000) / 1000]).filter(([, w]) => w !== 1));
   /** Judges a record's moment again with everything known now. */
   async function assess(record, reading) {
-    const past = settledOnly(state.charts, record.id), weight = weigher(reliability(past)), ctx = { ...record.ctx, books: lensBooks(), weight }, result = judge(eph, record.moment, record.topic, ctx), steady = await steadiness(eph, record.moment, record.topic, ctx, result, rest, isSharp(record)), track = trackRecord(past, record.topic), c = confidence(result, { steady, reading, track, trust: balance(past) });
+    const past = settledOnly(state.charts, record.id), weight = weigher(reliability(past)), lensSets = lensSettings(state.books), ctx = { ...record.ctx, books: lensBooks(), lensSets, weight }, result = judge(eph, record.moment, record.topic, ctx), steady = await steadiness(eph, record.moment, record.topic, ctx, result, rest, isSharp(record)), track = trackRecord(past, record.topic), c = confidence(result, { steady, reading, track, trust: balance(past) });
     const L = result.lead;
     return { result, fields: {
-      answer: c.answer, confidence: c.value, complete: c.complete, factors: c.factors, score: Math.round(result.score * 100) / 100, ruleAnswer: result.answer, agreement: result.agreement, weights: weights(result, weight), testimonies: result.testimonies.map(slim), cautions: result.cautions.map(({ id, cost, text, refs }) => ({ id, cost, text, refs })),
+      answer: c.answer, confidence: c.value, complete: c.complete, factors: c.factors, score: Math.round(result.score * 100) / 100, ruleAnswer: result.answer, agreement: result.agreement, weights: weights(result, weight), lensSets: Object.keys(lensSets).length ? lensSets : null, testimonies: result.testimonies.map(slim), cautions: result.cautions.map(({ id, cost, text, refs }) => ({ id, cost, text, refs })),
       lenses: result.lenses.map((l) => ({ id: l.school.id, score: Math.round(l.score * 100) / 100, counted: l.counted })), timings: result.timings.slice(0, 10).map(({ sky, ...t }) => t), lead: result.timing ? { planet: result.timing.planet, exact: result.timing.exact ?? null, amount: result.timing.amount, lilly: result.timing.lilly, houlding: result.timing.houlding, days: result.timing.days } : null,
       hour: L.chart.hour?.ruler ?? null, rising: L.chart.houses[1].sign,
     } };
@@ -103,7 +107,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   /** The full chart behind a saved record, for the figure, the tables and the reader. */
   function open(id) {
     const record = find(id); if (!record) return null;
-    const result = judge(eph, record.moment, record.topic, { ...record.ctx, books: record.lenses?.filter((l) => l.counted).map((l) => l.id) ?? [], weight: (t) => record.weights?.[t] ?? 1 }), chart = result.lead.chart, S = result.significators, topic = result.topic;
+    const result = judge(eph, record.moment, record.topic, { ...record.ctx, books: record.lenses?.filter((l) => l.counted).map((l) => l.id) ?? [], lensSets: record.lensSets ?? {}, weight: (t) => record.weights?.[t] ?? 1 }), chart = result.lead.chart, S = result.significators, topic = result.topic;
     const describe = topic.mode === 'lost' ? { title: 'Where to look', rows: whereLost(chart, S.quesitedHouse, S.quesited).out } : ['health', 'survive'].includes(topic.mode) ? { title: 'Parts of the body shown', rows: bodyParts(chart, S.querentHouse, topic.mode === 'health' ? S.quesitedHouse : ((S.querentHouse + 4) % 12) + 1) } : null;
     if (describe) describe.rows = describe.rows.map((x) => ({ ...x, text: article(aboutSelf(topic, record.ctx) ? x.text : aboutThem(x.text, nameOf(topic, record.ctx))) }));
     return { record, result, chart, describe };
@@ -124,8 +128,9 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     for (const x of record.images ?? []) if (x.asset) { const blob = await platform.picture(x.asset); if (blob) out.push(blob); }
     return out;
   }
-  const loadShelf = (progress) => library.load(state.books, progress);
-  const { read, reading, pagesOf, drop } = createReading({ platform, store, eph, state, tell, find, open, assess, loadShelf, memoryFor, picturesFor, keep, wait });
+  const loadShelf = (progress) => library.load(state.books, progress), loadBook = async (id) => { const book = state.books.find((b) => b.id === id) ?? (await store.get('books', id)); if (!book) throw new Error('This book is no longer on the shelf.'); return (await library.load([book]))[0]; };
+  const studies = createStudy({ platform: calm, store, eph, state, tell, loadBook, loadCases, guide: GUIDE, wait, rest });
+  const { read, reading, pagesOf, drop } = createReading({ platform: calm, store, eph, state, tell, find, open, assess, loadShelf, memoryFor, picturesFor, keep, wait });
 
   /** Judges the same moment again as another kind of question or about somebody else. A reading made for the old kind no longer fits and goes; one that was running starts afresh. */
   async function rejudge(id, { topic, ctx, limit }) {
@@ -178,6 +183,12 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   }
 
   return { state, start, sort, decide, cast, aside, countAgain, askedBefore, rejudge, open, read, follow, stop, reading, pagesOf, settle, learnFrom, unsettle, remove, prefer, alike, learned, memoryFor, review, actualSign, factsOf, find, saidWords, happenedWords, on: (f) => { listeners.add(f); return () => listeners.delete(f); },
-    addBook: (book, progress) => saveBook(store, book, progress), removeBook: (book) => removeBook(store, book), loadLibrary: loadShelf };
+    asker: (more) => createAsker(calm.ask, { power: state.prefs.power ?? 'best', model: state.prefs.model ?? '', wait, ...more }), drafts: createDrafts(store),
+    /** The book on the shelf that holds the same text as these pages: { book, share }, or null. */
+    sameBook: async (pages) => (state.books.length ? sameText(await loadShelf(), pages) : null),
+    addBook: (book, progress) => saveBook(store, book, progress), loadLibrary: loadShelf,
+    /** Puts a wrong title, author or method right. The short name stays, because saved readings cite the book by it. */
+    editBook: (id, { title, author, lens }) => store.change('books', id, (old) => ({ ...old, title: title.trim() || old.title, author: author.trim() || old.author, lens: lens || null })), study: studies.study, stopStudy: studies.stop, studyWaiting: studies.waiting, findings: studies.findings, setUse: studies.setUse,
+    async removeBook(book) { studies.stop(book.id); await state.studies.get(book.id)?.over; state.studies.delete(book.id); await removeBook(store, state.books.find((b) => b.id === book.id) ?? book); await loadCases(); } };
 }
 export { answerWords };

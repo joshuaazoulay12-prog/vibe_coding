@@ -3,15 +3,16 @@
 import { tidy } from './library.js';
 import { stopped } from './asking.js';
 
-const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/legacy/build/';
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/';
 const SCANNED = 40; // fewer letters than this on a page means it is a picture, or blank
 /** Claude is shown pictures of about 1.2 million points, so nothing is gained by larger ones. */
 export const POINTS = 1.4e6;
 let lib = null;
 
 export async function openPdf(data, base = PDFJS) {
-  lib = await import(`${base}pdf.min.mjs`); lib.GlobalWorkerOptions.workerSrc = `${base}pdf.worker.min.mjs`;
-  try { return await lib.getDocument({ data, isEvalSupported: false }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'This PDF is locked with a password. Save an unlocked copy and add that.' : `This PDF could not be opened (${e?.message ?? 'unknown reason'}).`); }
+  lib = await import(`${base}legacy/build/pdf.min.mjs`); lib.GlobalWorkerOptions.workerSrc = `${base}legacy/build/pdf.worker.min.mjs`;
+  // Scans often hold their pages as JPEG 2000, JBIG2 or fax pictures. claude.ai lets a page load scripts from there and nothing else, so the decoders come as scripts.
+  try { return await lib.getDocument({ data, wasmUrl: `${base}wasm/`, useWasm: false }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'This PDF is locked with a password. Save an unlocked copy and add that.' : `This PDF could not be opened (${e?.message ?? 'unknown reason'}).`); }
 }
 const pageText = (content) => { let t = ''; for (const i of content.items) { t += i.str ?? ''; if (i.hasEOL) t += '\n'; } return tidy(t); };
 
@@ -78,17 +79,20 @@ export function partsOfPage(width, height, large = 400000) {
   if (width > height * 1.2) return { spread: true, parts: [[0, 0, 0.51, 1], [0.49, 0, 0.51, 1]] };
   return { spread: false, parts: width * height > large ? [[0, 0, 1, 0.52], [0, 0.48, 1, 0.52]] : [[0, 0, 1, 1]] };
 }
-const jpeg = (canvas) => new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('This page could not be drawn.'))), 'image/jpeg', 0.88));
+/** Is the whole canvas one colour? Then there is nothing on it to read. */
+function bare(canvas) { const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; for (let i = 4; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) > 12 || Math.abs(d[i + 1] - d[1]) > 12 || Math.abs(d[i + 2] - d[2]) > 12) return false; return true; }
+/** The canvas as a JPEG; `blank` on it says that nothing can be seen. */
+const jpeg = (canvas) => new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(Object.assign(b, { blank: bare(canvas) })) : no(new Error('This page could not be drawn.'))), 'image/jpeg', 0.88));
 /** A picture of a page or of one part of it: [left, top, width, height] from 0 to 1, or `box` in the page's own measure. */
 export async function pagePicture(pdf, n, { part = [0, 0, 1, 1], box = null } = {}) {
   const page = await pdf.getPage(n), flat = page.getViewport({ scale: 1 }); let [x, y, w, h] = [part[0] * flat.width, part[1] * flat.height, part[2] * flat.width, part[3] * flat.height];
-  if (box) { const r = flat.convertToViewportRectangle(box), pad = 14; x = Math.max(0, Math.min(r[0], r[2]) - pad); y = Math.max(0, Math.min(r[1], r[3]) - pad); w = Math.min(flat.width, Math.max(r[0], r[2]) + pad) - x; h = Math.min(flat.height, Math.max(r[1], r[3]) + pad) - y; }
+  if (box) { const [x0, y0, x1, y1] = around(flat.transform, box), pad = 14; x = Math.max(0, x0 - pad); y = Math.max(0, y0 - pad); w = Math.min(flat.width, x1 + pad) - x; h = Math.min(flat.height, y1 + pad) - y; }
   const scale = Math.min(6, Math.sqrt(POINTS / (w * h))), viewport = page.getViewport({ scale }), canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale));
   await page.render({ canvasContext: canvas.getContext('2d'), canvas, viewport, transform: [1, 0, 0, 1, -x * scale, -y * scale] }).promise; page.cleanup(); return jpeg(canvas);
 }
 /** The same for a photo of a page. */
 export async function photoPicture(blob, part = [0, 0, 1, 1]) {
   const img = await createImageBitmap(blob, { imageOrientation: 'from-image' }).catch(() => { throw new Error('One of the pictures could not be opened. Save it as JPEG and add it again.'); }), w = part[2] * img.width, h = part[3] * img.height, scale = Math.min(1, Math.sqrt(POINTS / (w * h))), canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale)); canvas.getContext('2d').drawImage(img, part[0] * img.width, part[1] * img.height, w, h, 0, 0, canvas.width, canvas.height); img.close?.(); return jpeg(canvas);
+  canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale)); const pen = canvas.getContext('2d'); pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(img, part[0] * img.width, part[1] * img.height, w, h, 0, 0, canvas.width, canvas.height); img.close?.(); return jpeg(canvas);
 }
 export const photoSize = async (blob) => { const img = await createImageBitmap(blob, { imageOrientation: 'from-image' }).catch(() => null), size = img ? [img.width, img.height] : null; img?.close?.(); return size; };

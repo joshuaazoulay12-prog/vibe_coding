@@ -32,38 +32,40 @@ export function splitPictures(text, count) {
 }
 
 /**
- * Sends batches to Claude, a few at a time. `take(batch, text)` returns how many of the batch came back; what is missing is asked for
- * once more, one by one. Three failures with nothing read end the run, so a lasting fault does not use up request after request.
+ * Sends batches to Claude, a few at a time. `pictures(batch)` gives { images, asked, done }: what to send, the part of the batch it
+ * shows, and how many were settled without asking. `take(asked, text)` returns how many came back; what is missing is asked for once more, one by one.
+ * Resolves to the last failure, or null. Three failures with nothing read end the run, so a lasting fault does not use up request after request.
  */
 async function runAll({ asker, batches, prompt, pictures, take, left, onProgress, signal, wait, together = 3 }) {
-  let read = 0, errors = 0; const total = batches.reduce((s, b) => s + b.length, 0);
+  let read = 0, errors = 0, why = null; const total = batches.reduce((s, b) => s + b.length, 0);
   for (const round of [batches, null]) {
     const queue = round ? [...round] : left().map((x) => [x]); if (!queue.length) break; if (!round) await pause(wait ?? 2500, signal); let stop = null;
     const worker = async () => {
       while (queue.length && !stop) {
         if (signal?.aborted) throw stopped(); const batch = queue.shift();
-        try { const images = await pictures(batch), r = await asker.text(prompt(batch), { work: 'pages', images }); read += await take(batch, r.text); } catch (e) { if (signal?.aborted) throw stopped(); if (STOPS.has(e?.code) || (!read && ++errors >= 3)) stop ??= e; }
+        try { const { images, asked, done = 0 } = await pictures(batch); read += done; if (asked.length) read += await take(asked, (await asker.text(prompt(asked), { work: 'pages', images })).text); } catch (e) { if (signal?.aborted) throw stopped(); why = e; if (STOPS.has(e?.code) || (!read && ++errors >= 3)) stop ??= e; }
         onProgress?.(read, total);
       }
     };
     await Promise.all(Array.from({ length: Math.min(together, queue.length) }, worker)); if (stop) throw stop;
   }
+  return why;
 }
 
-/** Reads pages from their pictures. `numbers` are the pages still to read; `onRead(n, page)` gets each one as it comes back. Resolves to { failed: [n] }. */
+/** Reads pages from their pictures. `numbers` are the pages still to read; `onRead(pages)` gets them as they come back. A page on which nothing can be seen is not sent. Resolves to { failed: [n], empty: [n], why }. */
 export async function readScans({ asker, book, numbers, most = 4, onRead, onProgress, signal, wait, together }) {
-  const got = new Set(), pages = new Map(book.pages.map((p) => [p.n, p]));
-  await runAll({ asker, signal, wait, together, onProgress, batches: pageBatches(book, numbers, most), prompt: (b) => scanPrompt(book, b), left: () => numbers.filter((n) => !got.has(n)),
-    pictures: async (b) => { const some = []; for (const n of b) some.push(...(await book.look.pictures(n))); return some; },
+  const got = new Set(), empty = [], pages = new Map(book.pages.map((p) => [p.n, p]));
+  const why = await runAll({ asker, signal, wait, together, onProgress, batches: pageBatches(book, numbers, most), prompt: (b) => scanPrompt(book, b), left: () => numbers.filter((n) => !got.has(n)),
+    pictures: async (b) => { const images = [], asked = [], bare = []; for (const n of b) { const some = await book.look.pictures(n); if (some.every((x) => x.blank)) { bare.push(n); got.add(n); Object.assign(pages.get(n), { t: '', read: true }); } else { asked.push(n); images.push(...some); } } if (bare.length) { empty.push(...bare); await onRead?.(bare.map((n) => pages.get(n))); } return { images, asked, done: bare.length }; },
     take: async (b, text) => { const found = splitScan(text, b), fresh = [...found].filter(([n]) => !got.has(n)); for (const [n, x] of fresh) { got.add(n); const page = pages.get(n); page.t = x.t; page.read = true; if (x.p) { page.p = x.p; } else if (x.s) page.s = x.s; } if (fresh.length) await onRead?.(fresh.map(([n]) => pages.get(n))); return fresh.length; } });
-  return { failed: numbers.filter((n) => !got.has(n)) };
+  return { failed: numbers.filter((n) => !got.has(n)), empty: empty.sort((a, b) => a - b), why };
 }
 /** Has Claude say what the drawings show and adds it to the text of their pages. Each picture gets `said` once it was looked at. */
 export async function readPictures({ asker, book, most = 4, onRead, onProgress, signal, wait, together }) {
   const open = book.pictures.filter((x) => x.said === undefined), pages = new Map(book.pages.map((p) => [p.n, p])), batches = []; for (let i = 0; i < open.length; i += Math.min(4, most)) batches.push(open.slice(i, i + Math.min(4, most)));
-  await runAll({ asker, signal, wait, together, onProgress, batches, prompt: picturesPrompt, left: () => open.filter((x) => x.said === undefined), pictures: (b) => Promise.all(b.map((x) => x.load())),
+  const why = await runAll({ asker, signal, wait, together, onProgress, batches, prompt: picturesPrompt, left: () => open.filter((x) => x.said === undefined), pictures: async (b) => { const all = await Promise.all(b.map((x) => x.load())), asked = b.filter((x, i) => { if (all[i].blank) x.said = ''; return !all[i].blank; }); return { images: all.filter((x) => !x.blank), asked, done: b.length - asked.length }; },
     take: async (b, text) => { let n = 0; for (const [k, t] of splitPictures(text, b.length)) { const x = b[k]; if (x.said !== undefined) continue; x.said = t; n++; addPicture(pages.get(x.n), t); } if (n) await onRead?.(b.filter((x) => x.said !== undefined)); return n; } });
-  return { failed: open.filter((x) => x.said === undefined).length };
+  return { failed: open.filter((x) => x.said === undefined).length, why };
 }
 export function addPicture(page, said) { if (said) page.t = `${page.t}\n[Picture: ${said}]`.trim(); }
 

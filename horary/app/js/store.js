@@ -64,6 +64,9 @@ export const openMemoryStore = () => localStore('none', memoryIo());
 
 export const newId = (now = Date.now()) => `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`; // sorts by time
 
+/** Cuts a list into runs that each fit in one document. */
+export function spread(items, limit = DOC_LIMIT - 4096) { const size = (v) => new TextEncoder().encode(JSON.stringify(v)).length, out = []; let part = [], got = 0; for (const x of items) { const s = size(x) + 2; if (part.length && got + s > limit) { out.push(part); part = []; got = 0; } part.push(x); got += s; } if (part.length) out.push(part); return out; }
+
 /**
  * Makes a reading fit in one document. While it is still being read the lightest notes go first. Once
  * it is judged, passages nothing refers to go first, then the oldest follow-up questions.

@@ -21,8 +21,11 @@ export async function saveBook(store, { title, author, lens, pages, style = 'pdf
   const empty = named.filter((p) => !p.t), meta = { title, author, lens: lens || null, short: own, pageStyle: style, pageCount: kept.length, pdfPages: pages.length, characters: kept.reduce((s, p) => s + p.t.length, 0), parts: parts.length, builtIn: false, added: new Date().toISOString(), ...(kind ? { kind } : {}), ...(note ? { note } : {}), ...(left ? { left } : {}), ...(empty.length ? { empty: empty.slice(0, 200).map((p) => pageName({ pageStyle: style }, p)) } : {}) };
   await store.set('books', id, meta); return { ...meta, id };
 }
-/** Takes a book off the shelf with everything that was drawn from it. */
-export async function removeBook(store, book) { await store.remove('books', book.id); for (let i = 1; i <= book.parts; i++) await store.remove('parts', `${book.id}-${two(i)}`); for (const doc of book.study?.docs ?? []) await store.remove('parts', doc).catch(() => {}); await store.remove('parts', `${book.id}~study`).catch(() => {}); if (book.study?.cases?.kept) await store.remove('cases', book.id).catch(() => {}); }
+/** Takes a book off the shelf with everything that was drawn from it: what a study found, one that was stopped halfway, and its worked charts. */
+export async function removeBook(store, book) {
+  await store.remove('books', book.id); for (let i = 1; i <= book.parts; i++) await store.remove('parts', `${book.id}-${two(i)}`);
+  const half = await store.get('parts', `${book.id}~study`).catch(() => null); for (const doc of [...(book.study?.docs ?? []), ...(half?.docs ?? []), ...(half ? [`${book.id}~study`] : [])]) await store.remove('parts', doc).catch(() => {}); if (book.study?.charts?.kept) await store.remove('cases', book.id).catch(() => {});
+}
 
 /** The whole library, loaded once and kept in memory while the page is open. */
 export function createLibrary(store) {

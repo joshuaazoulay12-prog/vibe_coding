@@ -8,7 +8,7 @@ export function kindOf(text) {
   for (const [kind, sign] of [
     ['pages', 'judge one chart by reading from their library'], ['judge', 'one of three who do not see each other'], ['parts', 'who goes through one chart part by part'], ['audit', 'who audits a judgement and settles it'], ['why', 'You write the full reasons for a judgement'], ['life', 'You write what a judgement means in real life'],
     ['extras', 'You write what else a chart shows'], ['repair', 'contradict the chart. Put them right'], ['pictures', 'attached to a question put to a horary astrologer'], ['web', 'Search the web for public facts'], ['kind', 'Someone puts a question to a horary astrologer. Sort it'], ['review', 'has been checked against what really happened'],
-    ['follow', 'The person asks you something more about it'], ['image', 'This picture may show an astrological chart'], ['place', 'Find the geographic coordinates'], ['scan', 'pages of a book its owner has scanned'], ['study', 'You are studying a book on horary astrology'], ['digest', 'have studied a book on horary astrology page by page'],
+    ['follow', 'The person asks you something more about it'], ['image', 'This picture may show an astrological chart'], ['place', 'Find the geographic coordinates'], ['scan', 'pages of a book its owner has scanned'], ['study', 'You are studying a book on horary astrology'], ['worked', 'Worked charts were found in a book on horary astrology'], ['digest', 'have studied a book on horary astrology page by page'], ['drawings', 'These pictures come from a book its owner has added'],
   ]) if (text.slice(0, 900).includes(sign)) return kind;
   return null;
 }
@@ -24,7 +24,8 @@ const para = (list, n, k = 0) => Array.from({ length: n }, (_, i) => list[(i + k
 
 /**
  * options.answer: the side everything points to. options.slip(kind, count, text): return a reply (string or object), or throw, to
- * misbehave; return undefined to answer as usual. `log` keeps { kind, options, text } of every request.
+ * misbehave; return undefined to answer as usual. `log` keeps { kind, options, text } of every request. `lines.method` and
+ * `lines.charts` say what the study of a book finds: { find, ...fields } belongs to the page that holds the words `find`.
  */
 export function createStandIn({ answer = 'yes', confidence = 68, slip = () => undefined, delay = 0, lines = {} } = {}) {
   const log = [], count = {}; let running = 0, most = 0;
@@ -54,6 +55,10 @@ export function createStandIn({ answer = 'yes', confidence = 68, slip = () => un
     if (kind === 'follow') { let extra = ''; if (options.tools?.length && lines.useTools) { const s = options.tools.find((t) => t.name === 'search_books'), got = await s.execute({ words: lines.useTools }); extra = Array.isArray(got) && got.length ? ` The book says \u201C${got[0].excerpt.split(' ').slice(4, 16).join(' ')}\u201D.` : ' Nothing was found.'; } return `It would move the answer a little and not turn it.${N.length ? ` [${N[0]}]` : ''}${extra}\n\n${LIFE[2]}`; }
     if (kind === 'image') return { isChart: true, question: '', date: '2026-11-03', time: '16:07:41', zone: 'EST', place: 'Montreal', latitude: '45n31', longitude: '73w35', houseSystem: 'Regiomontanus', seen: 'A round chart.' };
     if (kind === 'place') return { found: true, name: 'A village', latitude: 45.5, longitude: -73.6, how: 'From a public gazetteer.' };
+    if (kind === 'study') return { pages: pagesOf(text).map((p, i) => { const w = words(p.text), flat = p.text.replace(/\s+/g, ' '), on = (rows) => (rows ?? []).filter((x) => flat.includes(x.find)).map(({ find, ...x }) => ({ quote: find, ...x })); return { p: p.name, first: w.slice(0, 7).join(' '), last: w.slice(-7).join(' '), says: w.length > 40 ? 'It teaches how the two rulers are weighed.' : '-', rules: i % 5 === 1 && w.length > 40 ? [{ quote: w.slice(12, 28).join(' '), rule: 'When the two rulers meet from good houses, the matter comes about.' }] : [], method: on(lines.method), charts: on(lines.charts) }; }) };
+    if (kind === 'worked') return { charts: [...text.matchAll(/^(X\d+) \[/gm)].map((m) => ({ id: m[1], joins: '', title: 'A question from the book', ended: 'It came about', kind: 'job_get', person: 1, called: '', house: 0, sides: '', came: 'yes', year: null, month: null, day: null, hour: null, minute: null, second: null, calendar: 'new', zone: '', offset: null, lat: null, lon: null, ...(lines.sorted?.[m[1]] ?? {}) })) };
+    if (kind === 'digest') return { about: 'An invented book about questions.', horary: 'yes', method: lines.digest ?? 'The author gives the first house to the asker and looks first at how the two rulers meet [P1]. Dignity comes second. What the Moon has done tells the past.', apart: 'It leaves the warnings out.', settings: lines.settings ?? {} };
+    if (kind === 'drawings') return [...text.matchAll(/^Picture (\d+)/gm)].map((m) => `=== PICTURE ${m[1]} ===\nA round chart with Leo rising, drawn for this test.`).join('\n');
     if (kind === 'scan') return [...new Set((text.match(/page (\d+)/g) ?? []).map((x) => x.slice(5)))].map((x) => `=== PAGE ${x} ===\nThe text of page ${x} was typed out here from the picture.`).join('\n');
     throw { code: 'invalid_request', message: 'The stand-in does not know this request.' };
   }

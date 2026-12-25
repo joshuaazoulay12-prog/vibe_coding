@@ -50,6 +50,19 @@ export function strength(power, work, model) {
 }
 
 /**
+ * The one way out for work that runs by itself: a reading, the study of a book, scanned pages. Side by side they would ask for more
+ * at once than the service takes, so at most `width` of their requests are on their way at any time, first come, first served.
+ */
+export function oneDoor(ask, width = 4) {
+  let free = width; const line = [];
+  return async (input, options = {}) => {
+    const { signal } = options; if (signal?.aborted) throw stopped();
+    if (free) free--; else await new Promise((ok, no) => { const go = () => { signal?.removeEventListener('abort', off); ok(); }, off = () => { line.splice(line.indexOf(go), 1); no(stopped()); }; line.push(go); signal?.addEventListener('abort', off, { once: true }); });
+    try { return await ask(input, options); } finally { const next = line.shift(); if (next) next(); else free++; }
+  };
+}
+
+/**
  * One reading's way to Claude. `json(prompt, …)` resolves to { value, truncated } once `good` accepts the answer. `used` counts the
  * requests by the model that answered. After a first "too many requests" everything waits a while and goes on one at a time; a
  * second one ends the run, and so does the person's own usage limit. There is no time limit here: the service ends a request that

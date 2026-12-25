@@ -11,13 +11,11 @@ import { searchWeb } from './talk.js';
 import { answerWords } from './voice.js';
 import { deadlineOf } from './deadline.js';
 import { isSharp } from './time.js';
-import { DOC_LIMIT } from './store.js';
+import { spread } from './store.js';
+import { methodLines } from './study.js';
 
-const size = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
 /** A short fingerprint of a text (FNV-1a), to tell whether a saved reading belongs to the same chart, question and books. */
 export function mark(text) { let a = 0x811c9dc5; for (let i = 0; i < text.length; i++) { a ^= text.charCodeAt(i); a = Math.imul(a, 0x01000193) >>> 0; } return `${a.toString(36)}.${text.length.toString(36)}`; }
-/** Cuts a list into documents that each fit the store. */
-function spread(items, limit = DOC_LIMIT - 4096) { const out = []; let part = [], got = 0; for (const x of items) { const s = size(x) + 2; if (part.length && got + s > limit) { out.push(part); part = []; got = 0; } part.push(x); got += s; } if (part.length) out.push(part); return out; }
 const settledText = (r) => `${r.ruleAnswer === 'unclear' ? 'no clear answer' : r.ruleAnswer}, with a total of ${r.score > 0 ? '+' : ''}${r.score}`;
 
 /** The numbered facts for a record. */
@@ -66,15 +64,15 @@ export function createReading({ platform, store, eph, state, tell, find, open, a
       // A few stubborn pages are named in the record of the reading. More than that, and the reading waits for the person's word.
       if (!partial && silent.length > Math.max(3, 0.02 * pages.reduce((s, b) => s + b.pages.length, 0))) throw Object.assign(new Error(`${silent.length} pages could not be read.`), { code: 'pages_missing', count: silent.length });
 
-      // Judgements made from fewer passages than there are now no longer count.
-      const basis = `${Object.keys(results).length}.${notes.length}`; if (head.basis !== basis) { head.basis = basis; for (const name of Object.keys(head.stages)) if (!['web', 'pictures'].includes(name)) delete head.stages[name]; await saveHead(); }
+      // Judgements made from fewer passages than there are now, or before a book was studied, no longer count.
+      const added = methodLines(state.books), basis = `${Object.keys(results).length}.${notes.length}${added.length ? `.${mark(added.join())}` : ''}`; if (head.basis !== basis) { head.basis = basis; for (const name of Object.keys(head.stages)) if (!['web', 'pictures'].includes(name)) delete head.stages[name]; await saveHead(); }
 
       // Three judgements made apart, and every part of the chart one by one.
       step('judging'); const items = checklist(rows, result), shares = inShares(items); run.judging = { judges: Council.JUDGES.length, shares: shares.length }; let failure = null, left = 0;
       const fit = (build, some) => { const r = fitRequest(build, some, room); left = Math.max(left, r.left); return r.text; };
       const attempt = (job) => job().catch((e) => { if (STOPS.has(e?.code)) throw e; failure = e; return null; });
       const together = await all([
-        ...Council.JUDGES.map((j) => () => attempt(() => once(`judge${j.id}`, async () => Council.cleanJudge(j, (await asker.json(fit((some) => Council.judgePrompt(j, { facts: plain, topic, notes: some, memory: past.memory, examples: past.examples }), notes), { good: (v) => v.answer && Array.isArray(v.steps) })).value, notes, rows)))),
+        ...Council.JUDGES.map((j) => () => attempt(() => once(`judge${j.id}`, async () => Council.cleanJudge(j, (await asker.json(fit((some) => Council.judgePrompt(j, { facts: plain, topic, notes: some, added, memory: past.memory, examples: past.examples }), notes), { good: (v) => v.answer && Array.isArray(v.steps) })).value, notes, rows)))),
         ...shares.map((share, i) => () => attempt(() => once(`share${i}`, async () => {
           const askParts = async (some) => Council.cleanParts(some, (await asker.json(fit((n) => Council.partsPrompt(some, { facts: plain, topic, notes: n }), Council.notesAbout(notes, some)), { good: (v) => Array.isArray(v.parts) && v.parts.length > 0 })).value, notes, rows), first = await askParts(share);
           const more = first.missing.length ? await askParts(first.missing).catch((e) => quiet(e) ?? { parts: [], missing: first.missing }) : { parts: [], missing: [] }; return { parts: [...first.parts, ...more.parts], missing: more.missing.map((x) => x.id) };
@@ -83,10 +81,10 @@ export function createReading({ platform, store, eph, state, tell, find, open, a
       if (!judges.length) throw failure ?? new Error('No judgement was made.');
       const mistakes = [...checkAll(judges.flatMap((j) => [{ where: `judgement ${j.id}`, text: j.gist }, ...[...j.steps, ...j.for, ...j.against].map((x) => ({ where: `judgement ${j.id}`, text: x.text }))]), chart.c, rows, chart.others), ...checkAll(parts.map((x) => ({ where: `part ${x.id}`, text: x.text })), chart.c, rows, chart.others)].slice(0, 40);
 
-      step('auditing'); const audit = await once('audit', async () => Council.cleanAudit((await asker.json(fit((some) => Council.auditPrompt({ facts: whole, topic, notes: some, judges, parts, mistakes, memory: past.memory, examples: past.examples, web: found, pictures, record: past.record }), Council.notesInUse(notes, [judges, parts])), { good: (v) => v.answer && v.reason })).value, notes, rows));
+      step('auditing'); const audit = await once('audit', async () => Council.cleanAudit((await asker.json(fit((some) => Council.auditPrompt({ facts: whole, topic, notes: some, added, judges, parts, mistakes, memory: past.memory, examples: past.examples, web: found, pictures, record: past.record }), Council.notesInUse(notes, [judges, parts])), { good: (v) => v.answer && v.reason })).value, notes, rows));
       const settled = Council.settleReading(judges, audit, past.judges), final = await assess(record, settled);
 
-      step('writing'); const lines = parts.filter((x) => x.weight > 0 || x.side !== 'neutral'), told = { facts: whole, topic, audit, judges, parts: lines, words: answerWords(topic, record.ctx), final: { ...final.fields, rules: settledText(final.fields) }, memory: past.memory, examples: past.examples, web: found, pictures }, use = Council.notesInUse(notes, [judges, parts, audit], 3);
+      step('writing'); const lines = parts.filter((x) => x.weight > 0 || x.side !== 'neutral'), told = { facts: whole, topic, added, audit, judges, parts: lines, words: answerWords(topic, record.ctx), final: { ...final.fields, rules: settledText(final.fields) }, memory: past.memory, examples: past.examples, web: found, pictures }, use = Council.notesInUse(notes, [judges, parts, audit], 3);
       const write = (name, prompt, clean, good) => () => once(name, async () => clean((await asker.json(fit((some) => prompt({ ...told, notes: some }), use), { good })).value, notes, rows)), soft = (job) => () => attempt(job);
       const [why, life, extras] = await all([write('why', Council.whyPrompt, Council.cleanWhy, (v) => v.headline && list(v.why).length >= 4), soft(write('life', Council.lifePrompt, Council.cleanLife, (v) => list(v.life).length >= 4)), soft(write('extras', Council.extrasPrompt, Council.cleanExtras, (v) => list(v.extras).length >= 4))]);
 

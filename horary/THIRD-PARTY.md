@@ -6,7 +6,7 @@
 | GeoNames, https://www.geonames.org, by way of the npm packages `cities.json` and `all-the-cities` | `app/data/places.txt`: names, coordinates and search ranking | Creative Commons Attribution 4.0. Changed: selected, joined and reformatted |
 | Time-zone boundaries, https://github.com/evansiroky/timezone-boundary-builder, by way of the npm package `geo-tz` | `app/data/places.txt`: the time zone of each place | Open Database License 1.0 (contains data from OpenStreetMap contributors) |
 | tz-lookup, `@photostructure/tz-lookup@11.8.0` | Loaded from jsDelivr when coordinates are typed | CC0 1.0 |
-| PDF.js, `pdfjs-dist@5.4.624`, Mozilla Foundation | Loaded from jsDelivr when a PDF book is added | Apache 2.0 |
+| PDF.js, `pdfjs-dist@6.5.438`, Mozilla Foundation, with its decoders for scanned pages: OpenJPEG (JPEG 2000) and PDFium's JBIG2 and fax decoder | Loaded from jsDelivr when a PDF book is added | Apache 2.0; OpenJPEG BSD 2-Clause; PDFium BSD 3-Clause |
 | IM Fell French Canon, by Igino Marini; Alegreya Sans, by Juan Pablo del Peral | Loaded from Google Fonts | SIL Open Font License 1.1 |
 
 The books the app reads are not part of this repository and must not be added to it. The rules in
