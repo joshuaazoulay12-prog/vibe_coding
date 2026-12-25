@@ -1,6 +1,6 @@
 // Everyday questions, all invented, with the kind and the person the app should pick from the words alone.
 // Each line: kind, house of the person it is about, the question, and now and then the house of the matter.
-// They were written in six rounds. Each round was new to the guesser when it was first tried (about three in four
+// They were written in seven rounds. Each round was new to the guesser when it was first tried (about three in four
 // came out right each time) and was then used to improve it, so passing this list says nothing about new wordings.
 export const EVERYDAY = `
 lost 1 Where is my wedding ring?
@@ -598,20 +598,41 @@ move 1 Should we move house?
 move 1 Where should I live?
 move 5 Should my daughter move to London?
 move 1 Should I move or stay?
-move 1 Will I move abroad?
+leave 1 Will I move abroad?
 move 1 Is it better to stay where I am?
 move 1 Should we relocate for his job?
 move 1 Will I be happy if I move to Canada?
 move 1 Is it a good idea to move back home?
 move 1 Should I leave this city?
-move 7 Will my girlfriend move to be with me?
+leave 7 Will my girlfriend move to be with me?
 move 1 Would I be better off in another city?
-move 1 Will I ever leave this town?
-move 5 Will my son move out this year?
+leave 1 Will I ever leave this town?
+leave 5 Will my son move out this year?
 move 1 Should I relocate to Spain?
 move 1 Is it better for me to stay here or go?
-move 1 Will I be living in France next year?
-move 11 Will my friend move away?
+leave 1 Will I still be living in Spain on March 1st?
+leave 1 Will I still be in Spain on June 3rd?
+leave 1 Will I still be here next year?
+leave 1 Will I be living in Spain by June?
+leave 1 Will we have to move?
+leave 1 When will we move house?
+leave 1 Where will I be living next year?
+leave 1 Will I stay in the UK?
+leave 1 Will I live abroad one day?
+leave 1 Am I going to move this summer?
+leave 3 Will my sister move to Canada?
+leave 4 Will my parents move closer to us?
+leave 5 Is my daughter moving to London?
+leave 6 Will my tenant move out?
+estate 1 Will my father leave the house to me?
+reunite 1 Will my ex move back in with me?
+job_get 1 Will I be working at Acme by March 31st?
+job_get 1 Will I be working at Acme within the next 6 weeks?
+job_keep 1 Will I still be working at Acme in June?
+job_keep 1 Will I still work here next year?
+survive 6 Will the dog live?
+leave 1 Will I be living in Norway next year?
+leave 11 Will my friend move away?
 pregnant 1 Am I pregnant?
 pregnant 7 Is my wife pregnant?
 pregnant 5 Is my daughter pregnant?

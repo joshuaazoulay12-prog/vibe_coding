@@ -3,10 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadEphemeris, BODY } from '../app/js/ephemeris.js';
-import { castChart, planetaryHour, antiscion, dignitiesAt, formatPosition, DEFAULTS } from '../app/js/chart.js';
+import { castChart, planetaryHour, antiscion, dignitiesAt, formatPosition, DEFAULTS, FIXED, FIXED_WORDS } from '../app/js/chart.js';
 import { toJulianDay, resolveLocal, parseCoordinates, isValidDate } from '../app/js/time.js';
 import { norm180 } from '../app/js/sky.js';
-import { CHALDEAN, SIGNS } from '../app/js/tables.js';
+import { CHALDEAN, SIGNS, TERMS } from '../app/js/tables.js';
+import { SCHOOLS } from '../app/js/schools.js';
+import { judge } from '../app/js/judge.js';
+import { factSheet } from '../app/js/facts.js';
 
 const file = (path) => new URL(path, import.meta.url), eph = await loadEphemeris(readFileSync(file('../app/data/swisseph3.wasm')));
 const gap = (a, b) => Math.abs(norm180(a - b)) * 3600, near = (a, b, within, what) => assert.ok(gap(a, b) <= within, `${what}: ${gap(a, b).toFixed(3)} seconds of arc apart`);
@@ -39,9 +42,29 @@ test('coordinates in the usual ways of writing them', () => {
   for (const text of ['', 'Montreal', '95, 10', '45.5', '10, 190']) assert.ok(!parseCoordinates(text), `${text} should be refused`);
 });
 
-test('houses: order, opposite cusps and every system', () => {
-  for (const houseSystem of 'RPWBCOKA') { const c = castChart(eph, moment, { houseSystem }); for (let i = 1; i <= 6; i++) near(c.cusps[i] + 180, c.cusps[i + 6], 0.001, `${houseSystem} cusp ${i}`); let turn = 0; for (let i = 1; i <= 12; i++) { const step = norm180(c.cusps[(i % 12) + 1] - c.cusps[i]); assert.ok(step > 0, `${houseSystem} house ${i} runs forward`); turn += step; } assert.ok(Math.abs(turn - 360) < 1e-6); }
-  const c = castChart(eph, moment); near(c.cusps[1], c.asc, 0.001, 'Ascendant'); near(c.cusps[10], c.mc, 0.001, 'Midheaven');
+test('houses: order, opposite cusps, Ascendant and Midheaven', () => {
+  const c = castChart(eph, moment); for (let i = 1; i <= 6; i++) near(c.cusps[i] + 180, c.cusps[i + 6], 0.001, `cusp ${i}`); let turn = 0; for (let i = 1; i <= 12; i++) { const step = norm180(c.cusps[(i % 12) + 1] - c.cusps[i]); assert.ok(step > 0, `house ${i} runs forward`); turn += step; } assert.ok(Math.abs(turn - 360) < 1e-6);
+  near(c.cusps[1], c.asc, 0.001, 'Ascendant'); near(c.cusps[10], c.mc, 0.001, 'Midheaven');
+});
+
+test('every chart is Regiomontanus, in Ptolemy\u2019s terms and the tropical zodiac, whatever is asked for', () => {
+  const plain = castChart(eph, moment), forced = castChart(eph, moment, { houseSystem: 'P', terms: 'egyptian', zodiac: 'sidereal' }), R = eph.houses(moment.jd, moment.lat, moment.lon, 'R').cusps, other = eph.houses(moment.jd, moment.lat, moment.lon, 'P').cusps;
+  for (let i = 1; i <= 12; i++) { near(plain.cusps[i], R[i], 1e-6, `cusp ${i}`); near(forced.cusps[i], R[i], 1e-6, `cusp ${i} when Placidus is asked for`); } assert.ok(gap(R[2], other[2]) > 600, 'the two systems do differ here');
+  assert.deepEqual({ houseSystem: forced.opts.houseSystem, terms: forced.opts.terms, zodiac: forced.opts.zodiac }, { ...FIXED }); assert.throws(() => { FIXED.houseSystem = 'P'; });
+  assert.ok(SCHOOLS.length === 9 && SCHOOLS.every((s) => !('houseSystem' in s.options) && !('terms' in s.options)), 'no astrologer brings a setting of their own');
+  const r = judge(eph, moment, 'job_get', { houseSystem: 'P' }); for (const l of r.lenses) { for (let i = 1; i <= 12; i++) near(l.chart.cusps[i], R[i], 1e-6, `${l.school.id} cusp ${i}`); for (const p of Object.values(l.chart.planets)) if (p.classical) assert.equal(p.dignity.term, plain.planets[p.name].dignity.term, `${l.school.id} ${p.name}`); }
+  assert.ok(factSheet(r, { question: 'q', whenText: 'w', placeText: 'p', lat: 0, lon: 0, zone: 0 }).includes(FIXED_WORDS));
+});
+
+test('tropical: the zodiac starts where the Sun stands at the March equinox', () => {
+  // 20 March 2026, 14:46 UT, and 23 September 2026, 0:05 UT, by the almanacs (to the minute: the Sun moves 2.5 seconds of arc in one).
+  near(eph.body(toJulianDay(eph, { year: 2026, month: 3, day: 20, hour: 14, minute: 46 }, { mode: 'offset' }).jd, BODY.Sun).lon, 0, 3, 'March equinox'); near(eph.body(toJulianDay(eph, { year: 2026, month: 9, day: 23, hour: 0, minute: 5 }, { mode: 'offset' }).jd, BODY.Sun).lon, 180, 3, 'September equinox');
+});
+
+test('Ptolemy\u2019s terms, as Lilly lists them planet by planet (CA 57 to 77)', () => {
+  const at = (sign, degree) => dignitiesAt(sign * 30 + degree - 0.5, true, DEFAULTS).term; // Lilly counts the first degree as 1
+  for (const [planet, sign, from, to] of [['Saturn', 0, 27, 30], ['Saturn', 4, 1, 6], ['Saturn', 9, 26, 30], ['Jupiter', 1, 16, 22], ['Jupiter', 2, 8, 14], ['Jupiter', 8, 1, 8], ['Mars', 3, 1, 6], ['Mars', 9, 20, 25], ['Mercury', 0, 15, 21], ['Mercury', 5, 1, 7]]) for (let d = from; d <= to; d++) assert.equal(at(sign, d), planet, `${SIGNS[sign]} ${d}`);
+  assert.equal(TERMS.length, 12); for (const sign of TERMS) { assert.equal(sign.at(-1)[1], 30); assert.deepEqual([...sign.map((x) => x[0])].sort(), ['Jupiter', 'Mars', 'Mercury', 'Saturn', 'Venus']); }
 });
 
 test('lots follow their formulas by day and by night', () => {

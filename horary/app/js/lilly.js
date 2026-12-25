@@ -15,7 +15,7 @@ export const WHICH = {
   love_will: ['marriage'], reunite: ['reunite', 'marriage'], love_state: ['agreement'], faithful: ['faithful'],
   job_get: ['office'], job_back: ['back'], job_keep: ['keep'], profession: ['profession'],
   money_gain: ['wealth'], money_owed: ['debt'], wage: ['pay'], inherit: ['portion'], estate: ['estate'],
-  property_buy: ['purchase'], property_sell: ['sale'], property_rent: ['lease'], move: ['removal'],
+  property_buy: ['purchase'], property_sell: ['sale'], property_rent: ['lease'], move: ['removal'], leave: ['surroundings'],
   lost: ['recovery'], stolen: ['recovery', 'theft'], pet_lost: ['recovery', 'stray'], horse_lost: ['recovery', 'stray'], treasure: ['treasure'],
   pregnant: ['withChild'], conceive: ['children'], birth: ['birth'], survive: ['lifespan'], health: ['sickness'],
   lawsuit: ['law'], contest: ['sides'], war: ['sides', 'war'], siege: ['siege'], partnership: ['partners'], enemy: ['secret'], foe: ['foe'], curse: ['illWish'],
@@ -28,5 +28,5 @@ export const WHICH = {
 export function lillyRules(k) {
   const names = WHICH[k.topic.id]; if (!names) return;
   const T = terms(k), rules = { ...firstToSixth(k, T), ...seventh(k, T), ...eighthToTwelfth(k, T) };
-  for (const name of names) rules[name]();
+  for (const name of names) rules[name].call(rules);
 }

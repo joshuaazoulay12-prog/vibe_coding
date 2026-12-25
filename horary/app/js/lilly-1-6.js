@@ -263,7 +263,11 @@ export function firstToSixth(k, T) {
         t(last && BENEFIC.includes(last.with), 'move.moonBenefic', 0.9, () => `The Moon has just left ${last.with}: stay.`, 'CA 213 to 214'),
         t(last && MALEFIC.includes(last.with), 'move.moonMalefic', -0.9, () => `The Moon has just left ${last.with}: go.`, 'CA 214'),
       ], 4);
-      const pof = chart.lot('Fortune'), vex = (x) => x !== A && (houseOf(x) === Q || !!crosses(x, A)), why = [vex(L(6)) && 'health or staff', vex(L(12)) && 'slander or hidden ill will', (sick(two) || (two !== A && crosses(two, A)) || [6, 8, 12].map(h).includes(pof.house)) && 'money', vex(L(10)) && 'reputation or trade', (sick(four) || evilIn(h(4))) && 'the house itself', vex(L(7)) && 'rivals close by'].filter(Boolean);
+      this.surroundings();
+    },
+    /** What is wrong with the present place, and which way to go (CA 212 to 213). Remarks only: they serve "will I move?" as well as "should I?". */
+    surroundings() {
+      const four = L(4), two = L(2), pof = chart.lot('Fortune'), vex = (x) => x !== A && (houseOf(x) === Q || !!crosses(x, A)), why = [vex(L(6)) && 'health or staff', vex(L(12)) && 'slander or hidden ill will', (sick(two) || (two !== A && crosses(two, A)) || [6, 8, 12].map(h).includes(pof.house)) && 'money', vex(L(10)) && 'reputation or trade', (sick(four) || evilIn(h(4))) && 'the house itself', vex(L(7)) && 'rivals close by'].filter(Boolean);
       remark('What is wrong where you are', why.length ? `The chart points to ${list(why)}.` : 'Nothing in the chart marks the present place as harmful.', ['CA 212 to 213']);
       const best = CLASSICAL.filter((p) => !MALEFIC.includes(p) || worth(P[p]) >= 2.5).map((p) => [p, worth(P[p]) + (P[p].angularity === 'angular' ? 1 : 0) + (p === A || p === two || conjOrSoft(now(p, A)) || conjOrSoft(now(p, two)) ? 1.5 : 0) - (P[p].retrograde || burnt(P[p]) ? 2 : 0)]).sort((x, y) => y[1] - x[1])[0][0];
       remark('Which way to go, if you go', `${n(best)} is the strongest planet that is friendly to ${my} side, in ${SIGNS[P[best].sign]}: ${WAY[P[best].sign]}.`, ['CA 213, 204']);

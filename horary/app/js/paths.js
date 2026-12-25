@@ -25,8 +25,13 @@ function measure(chart, a, b, e) {
   return { a, b, aspect: e.aspect, jd: e.jd, days: e.days, orb, inOrb: orb <= reach(chart, a, b), fast, travel, turns };
 }
 
-/** Third planets that reach either significator first: prohibition and frustration (CA 110 to 113). */
-export function interference(chart, a, b, days, moonIsHelper = false) {
+/**
+ * Third planets that reach either significator first: prohibition and frustration (CA 110 to 113). A planet comes between
+ * by its body or by any aspect (CA 110 to 111). Frawley asks it of a trine as well (20), so a kind aspect counts for a
+ * little less than a hard one and not for little. `pushes`: the question only asks when, for something sure to come, and
+ * then what is met on the way delays it (Frawley 52).
+ */
+export function interference(chart, a, b, days, pushes = false) {
   const list = [];
   for (const c of CLASSICAL) {
     if (c === a || c === b) continue;
@@ -36,10 +41,10 @@ export function interference(chart, a, b, days, moonIsHelper = false) {
       const other = to === a ? b : a;
       // A blocker ruled by the planet it is supposed to keep away cannot prohibit (Frawley 20).
       const ruled = chart.planets[c].dignity.house === other;
-      const base = { conjunction: 1, opposition: 0.9, square: 0.8, trine: 0.45, sextile: 0.4 }[e.aspect];
+      const base = isHard(e.aspect) || e.aspect === 'conjunction' ? 1 : 0.7;
       // One in strong mutual reception with the planet it reaches does hold it back (Frawley 83).
       const bond = mutualReception(chart, c, to)?.strong ? 1.25 : 1;
-      const power = Math.min(1, base * bond * (ruled ? 0.1 : 1) * (c === 'Moon' ? 0.15 : 1) * (to === 'Moon' && moonIsHelper ? 0.6 : 1));
+      const power = Math.min(1, base * bond * (ruled ? 0.1 : 1) * (c === 'Moon' ? 0.15 : 1)) * (pushes ? 0.5 : 1);
       list.push({ by: c, to, aspect: e.aspect, days: e.days, ruled, power });
     }
   }
@@ -47,9 +52,9 @@ export function interference(chart, a, b, days, moonIsHelper = false) {
 }
 
 /** The next aspect the two planets complete before either leaves its sign. */
-export function direct(chart, a, b, moonIsHelper = false) {
+export function direct(chart, a, b, pushes = false) {
   const e = chart.sky.contacts(a, b).future.find(isMajor);
-  return e ? { kind: 'direct', ...measure(chart, a, b, e), blockers: interference(chart, a, b, e.days, moonIsHelper) } : null;
+  return e ? { kind: 'direct', ...measure(chart, a, b, e), blockers: interference(chart, a, b, e.days, pushes) } : null;
 }
 
 /** The aspect they last completed in these signs, and how far they have moved apart. */

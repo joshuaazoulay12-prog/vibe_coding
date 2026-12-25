@@ -39,6 +39,8 @@ const context = {
   places: once(async () => createPlaces(new TextDecoder().decode(await download('data/places.txt', 6223040)))),
   desk: ephemeris().then((eph) => { const desk = createDesk({ platform, eph, store: patientStore(storing) }); desk.start(); desk.eph = eph; return desk; }),
   hourColour(chart) { document.body.dataset.hour = chart?.hour?.ruler ?? 'Moon'; }, castChart,
+  /** Opens the form with an earlier chart in it, to put its time or place right. */
+  fix(record) { views.ask.fix(record).catch((e) => say(explain(e))); context.go('ask'); },
   go(name) { if (location.hash === `#${name}`) route(); else location.hash = name; },
 };
 context.desk.then(() => { bar.hidden = true; }, (e) => { bar.hidden = true; say(`The ephemeris did not load: ${explain(e)} Reload the page to try again.`); });

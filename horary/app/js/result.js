@@ -3,13 +3,16 @@
 import { $, h, prose, show } from './dom.js';
 import { mountFigure } from './figure.js';
 import { account, chartTables } from './heavens.js';
-import { asksHouse, asksSides, count, houseList, judgedAs, kindOptions, lean, outcomeWord, personOptions, scale, sideOptions, sidesOf, signed, table, twoStep, verdictLine } from './pieces.js';
+import { asksHouse, asksSides, count, houseList, judgedAs, kindOptions, lean, outcomeWord, personOptions, placeShort, scale, sideOptions, sidesOf, signed, table, twoStep, verdictLine } from './pieces.js';
 import { SCHOOLS, schoolById } from './schools.js';
 import { topicById } from './topics.js';
 import { contextFor, guessHouse, guessPerson } from './guess.js';
 import { answerWords, bare, inUnits } from './voice.js';
 import { bandWord } from './confidence.js';
-import { formatWhen } from './time.js';
+import { formatWhen, isSharp, whenAsked } from './time.js';
+import { deadlineOf, takesDeadline } from './deadline.js';
+import { edges, edgeWords } from './edges.js';
+import { FIXED_WORDS } from './chart.js';
 import { asText } from './report.js';
 
 import { preparePicture } from './ask.js';
@@ -17,38 +20,46 @@ import { preparePicture } from './ask.js';
 const BOXES = ['reading', 'more', 'reasons', 'remarks', 'when', 'where', 'sure', 'methods', 'sky', 'outcome', 'alike', 'log', 'end'];
 const longDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
-export function mountChart({ desk, platform, say, explain, go, hourColour }) {
+export function mountChart({ desk, platform, say, explain, go, fix, hourColour }) {
   const root = $('view-chart'); let d = null, id = null, opened = null, figure = null, data = null, lens = '', visible = false, limits = null, box = {}, web = false, settledKey = '', asking = null, changing = null, built = null;
   const rec = () => d.find(id), run = () => d.state.runs.get(id), topic = () => topicById(rec().topic), section = (title, ...kids) => [h('h2', null, title), ...kids];
   const shown = () => (lens ? opened.result.lenses.find((l) => l.school.id === lens) : null), sky = () => shown()?.chart ?? opened.chart, seats = () => shown()?.significators ?? opened.result.significators;
 
+  /** A chart that was put aside, or one that puts another right. */
+  function standing(r) {
+    const by = r.aside?.by && d.find(r.aside.by), old = r.replaces && d.find(r.replaces); if (!r.aside) return old ? h('p', { class: 'hint' }, 'This chart corrects ', h('a', { href: `#chart-${old.id}` }, 'an earlier one'), `, cast for ${old.whenText}.`) : null;
+    return h('div', { class: 'notice' }, h('p', null, h('strong', null, 'This chart is put aside. '), r.aside.why === 'corrected' ? ['Its time or place was wrong', by ? [', and ', h('a', { href: `#chart-${by.id}` }, 'another chart'), ' has taken its place'] : null, '. '] : 'You left it out of the memory. ', 'It is kept here, but it teaches the app nothing and is not in the tallies.'), h('div', { class: 'buttons' }, h('button', { type: 'button', on: { click: () => d.countAgain(id).catch((e) => say(explain(e))) } }, 'Count it again')));
+  }
+  const byWhom = { you: 'as you set it', claude: 'as Claude reads your question', words: 'read from your words' };
+
   // ---- The answer ----
   function answer() {
     const r = rec();
+    const last = deadlineOf(r);
     show(box.answer, h('p', { class: 'question' }, r.question), h('h1', null, verdictLine(r)), scale(r.answer, r.confidence, sidesOf(r)),
       h('p', { class: 'lede' }, `Confidence ${r.confidence} of 100: ${bandWord(r.confidence)} testimony, ${r.complete ? 'from the rules and the books together' : 'from the rules alone'}.${r.lead?.lilly ? ` Time shown: ${inUnits(r.lead.amount, r.lead.lilly)}.` : ''}`),
-      r.actual ? h('p', null, h('strong', null, `${outcomeWord[r.outcome]}.`), ` What happened: ${d.happenedWords(r)}.`) : null, box.status,
+      r.actual ? h('p', null, h('strong', null, `${outcomeWord[r.outcome]}.`), ` What happened: ${d.happenedWords(r)}.`) : null, standing(r), box.status,
       h('div', { class: 'buttons' }, h('button', { type: 'button', on: { click: () => { box.outcome.scrollIntoView({ block: 'start' }); box.outcome.querySelector('input,button')?.focus({ preventScroll: true }); } } }, r.actual ? 'See what was recorded' : 'Record what happened'), h('button', { type: 'button', on: { click: saveText } }, 'Save as text')),
-      h('p', { class: 'hint' }, `Asked ${r.whenText}, ${r.place}. ${judgedAs(r)}`), r.background ? h('p', { class: 'hint' }, r.background) : null, change());
+      h('p', { class: 'hint' }, `Asked ${r.whenText}, ${r.place}. ${judgedAs(r)}${last ? ` It counts only if it happens by ${longDate(last)}${r.ctx.limitBy ? `, ${byWhom[r.ctx.limitBy]}` : ''}.` : ''}`), r.background ? h('p', { class: 'hint' }, r.background) : null, r.actual ? null : h('div', { class: 'buttons' }, h('button', { type: 'button', class: 'plain', on: { click: () => fix(rec()) } }, 'Correct the time or place')), change());
   }
   /** Another kind of question or another person for the same moment. The form is made once, so that news from the desk does not wipe what is being chosen. */
   function change() {
     const r = rec(); if (r.actual) return null; const c = r.ctx;
     if (!changing) {
-      const mine = id, field = (key, label, options) => { const select = h('select', { id: `new${key}`, on: { change: () => { if (key === 'kind') fit(); else if (key === 'person') sexed(); } } }, options); return { select, box: h('div', { class: 'field' }, h('label', { for: `new${key}` }, label), select) }; }, sex = () => [['', 'Rather not say'], ['man', 'A man'], ['woman', 'A woman']].map(([v, text]) => h('option', { value: v }, text));
-      const f = { kind: field('kind', 'Kind of question', kindOptions()), person: field('person', 'Who it is about', personOptions()), house: field('house', 'House of the matter'), sides: field('sides', 'Who is against whom', sideOptions()), me: field('me', 'You are', sex()), them: field('them', 'The other person is', sex()) }, note = h('p', { class: 'hint' }), wrong = h('p', { class: 'problem', role: 'alert' }), send = h('button', { class: 'go' }, 'Judge it again'); let offered = null;
+      const mine = id, field = (key, label, options) => { const select = h('select', { id: `new${key}`, on: { change: () => { if (key === 'kind') fit(); else if (key === 'person') sexed(); } } }, options); return { select, box: h('div', { class: 'field' }, h('label', { for: `new${key}` }, label), select) }; }, until = h('input', { type: 'date', id: 'newlimit', value: deadlineOf(r) ?? '' }), sex = () => [['', 'Rather not say'], ['man', 'A man'], ['woman', 'A woman']].map(([v, text]) => h('option', { value: v }, text));
+      const f = { kind: field('kind', 'Kind of question', kindOptions()), person: field('person', 'Who it is about', personOptions()), house: field('house', 'House of the matter'), sides: field('sides', 'Who is against whom', sideOptions()), me: field('me', 'You are', sex()), them: field('them', 'The other person is', sex()), limit: { box: h('div', { class: 'field' }, h('label', { for: 'newlimit' }, 'It only counts if it happens by'), until, h('p', { class: 'hint' }, 'Empty means there is no deadline.')) } }, note = h('p', { class: 'hint' }), wrong = h('p', { class: 'problem', role: 'alert' }), send = h('button', { class: 'go' }, 'Judge it again'); let offered = null;
       const picked = () => topicById(f.kind.select.value), about = () => Number(f.person.select.value), sexed = () => { f.me.box.firstChild.textContent = about() === 1 ? 'You are' : 'The one you ask for is'; };
       const fit = (first) => {
-        const t = picked(), list = houseList(t); f.house.box.hidden = !asksHouse(t); f.sides.box.hidden = !asksSides(t); f.me.box.hidden = f.them.box.hidden = !t.lover; f.house.box.firstChild.textContent = t.housesLabel ?? 'House of the matter'; f.person.select.options[0].textContent = personOptions(t)[0].textContent;
+        const t = picked(), list = houseList(t); f.house.box.hidden = !asksHouse(t); f.sides.box.hidden = !asksSides(t); f.me.box.hidden = f.them.box.hidden = !t.lover; f.limit.box.hidden = !takesDeadline(t); f.house.box.firstChild.textContent = t.housesLabel ?? 'House of the matter'; f.person.select.options[0].textContent = personOptions(t)[0].textContent;
         if (list !== offered) { offered = list; show(f.house.select, list.map((x) => h('option', { value: x.house }, x.label))); f.house.select.value = String((first && c.house) || guessHouse(r.question, t.id) || list[0].house); }
         if (!first && t.away && about() === 1) f.person.select.value = String(guessPerson(r.question, t.id).house); sexed();
       };
       f.kind.select.value = r.topic; f.person.select.value = String(c.subject); f.sides.select.value = c.sides ?? 'us'; f.me.select.value = c.me ?? ''; f.them.select.value = c.them ?? ''; fit(true);
       const form = h('form', { on: { submit: async (e) => {
         e.preventDefault(); if (send.disabled) return; send.disabled = true; wrong.textContent = ''; const now = rec().ctx, subject = about(), t = picked();
-        try { await d.rejudge(mine, { topic: t.id, ctx: contextFor(r.question, t.id, { subject, called: subject === now.subject ? now.called : undefined, house: Number(f.house.select.value), sides: f.sides.select.value, me: f.me.select.value, them: f.them.select.value }) }); if (mine === id && visible) { lens = ''; lots = null; await fetchReading(); build(); const title = box.answer.querySelector('h1'); title.tabIndex = -1; title.focus(); } } catch (err) { wrong.textContent = explain(err); } finally { send.disabled = false; }
+        try { await d.rejudge(mine, { topic: t.id, limit: until.value, ctx: contextFor(r.question, t.id, { subject, called: subject === now.subject ? now.called : undefined, house: Number(f.house.select.value), sides: f.sides.select.value, me: f.me.select.value, them: f.them.select.value }) }); if (mine === id && visible) { lens = ''; lots = null; await fetchReading(); build(); const title = box.answer.querySelector('h1'); title.tabIndex = -1; title.focus(); } } catch (err) { wrong.textContent = explain(err); } finally { send.disabled = false; }
       } } }, h('div', { class: 'pair' }, Object.values(f).map((x) => x.box)), note, wrong, h('div', { class: 'buttons' }, send));
-      changing = { note, node: h('details', { class: 'change' }, h('summary', null, 'Change the kind or the person'), form) };
+      changing = { note, node: h('details', { class: 'change' }, h('summary', null, 'Change the kind, the person or the deadline'), form) };
     }
     changing.note.textContent = `The moment and the place stay as they are.${r.reading ? ' The reading of the books was made for the old kind, so it is removed.' : run()?.busy ? ' The reading of the books starts again.' : ''}`; return changing.node;
   }
@@ -123,15 +134,20 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
   }
   function when() {
     const r = rec(), L = r.lead; box.when.hidden = !r.timings?.length; if (box.when.hidden) return; const units = (a) => (a ? [...new Set(a)].join(' or ') : '');
-    show(box.when, section('When'), h('div', { class: 'prose' }, h('p', null, L ? `The main measure is the ${L.amount.toFixed(1)}\u00B0 that ${L.planet === 'Sun' || L.planet === 'Moon' ? `the ${L.planet}` : L.planet ?? 'the faster planet'} has to travel. One degree stands for one unit of time: ${inUnits(L.amount, L.lilly)} on Lilly\u2019s scale${units(L.houlding) === units(L.lilly) ? ' and on Houlding\u2019s' : `, or ${units(L.houlding)} on Houlding\u2019s`}.${L.exact ? ` In the sky itself it is exact ${formatWhen(L.exact, r.clock)}.` : ''}` : 'No single measure of time stands out, because nothing clearly brings the matter about. These are the spans the books would look at.')),
-      table([['What has to happen', 'name'], ['Degrees', 'num'], ['Lilly\u2019s unit'], ['Houlding\u2019s unit'], ['In the sky itself'], ['Where from']], r.timings.map((t) => [t.text, t.amount.toFixed(1), units(t.lilly), units(t.houlding), t.exact ? `${formatWhen(t.exact, r.clock)}` : '', from(t.refs)])));
+    show(box.when, section('When'), h('div', { class: 'prose' }, h('p', null, L ? `The main measure is the ${L.amount.toFixed(1)}\u00B0 that ${L.planet === 'Sun' || L.planet === 'Moon' ? `the ${L.planet}` : L.planet ?? 'the faster planet'} has to travel. One degree stands for one unit of time: ${inUnits(L.amount, L.lilly)} on Lilly\u2019s scale${units(L.houlding) === units(L.lilly) ? ' and on Houlding\u2019s' : `, or ${units(L.houlding)} on Houlding\u2019s`}.${L.exact ? ` In the sky itself it is exact ${formatWhen(L.exact, r.clock, { seconds: true })}.` : ''}` : 'No single measure of time stands out, because nothing clearly brings the matter about. These are the spans the books would look at.')),
+      table([['What has to happen', 'name'], ['Degrees', 'num'], ['Lilly\u2019s unit'], ['Houlding\u2019s unit'], ['In the sky itself'], ['Where from']], r.timings.map((t) => [t.text, t.amount.toFixed(1), units(t.lilly), units(t.houlding), t.exact ? formatWhen(t.exact, r.clock, { seconds: true }) : '', from(t.refs)])));
   }
   function where() { const w = opened.describe; box.where.hidden = !w; if (w) show(box.where, section(w.title), table([['Sign', 'name'], ['What it says'], ['Where from']], w.rows.map((x) => [h('strong', null, x.label), x.text, from(x.refs)]))); }
+  /** What would change if the clock had been a little off. */
+  function clockwork() {
+    const r = rec(), S = seats(), near = edges(d.eph, opened.chart, { houses: [S.querentHouse, S.quesitedHouse], rulers: [S.querent, S.quesited] }), sharp = isSharp(r);
+    return [h('h3', null, 'If the clock were a little off'), h('p', { class: 'prose' }, `The chart is cast ${sharp ? `to the second, for ${whenAsked(r)}` : `for the start of the minute, ${whenAsked(r)}, because the seconds were not given`}. ${near.length ? 'Within ten minutes either way this would change:' : 'Within ten minutes either way no house changes its ruler and no planet its house.'}`), near.length ? h('ul', { class: 'points' }, near.slice(0, 8).map((e) => h('li', null, edgeWords(e), e.weighs ? h('strong', null, ' This touches the planets the answer rests on.') : null))) : null];
+  }
   function sure() {
     const r = rec();
     show(box.sure, section('How sure this is'), h('p', { class: 'prose' }, 'The confidence measures how strongly everything points one way. It is not a proven chance of being right. Your own record of outcomes, on the Charts page, is the test of that.'),
       table([['Part of the figure', 'name'], ['Value', 'num'], ['Why']], [...r.factors.map((f) => [h('strong', null, f.label), f.value === null ? '' : f.kind === 'scale' ? `\u00D7 ${f.value.toFixed(2)}` : f.value.toFixed(2), f.text]), [h('strong', null, 'Together'), h('strong', null, `${r.confidence} of 100`), r.complete ? 'Half from the rules and half from the reading, each counted for its own side, then multiplied by the figures under them.' : 'The rules, multiplied by the figures under them and by 0.9 until the books are read.']]),
-      r.cautions.length ? [h('h3', null, 'Warnings before judgement'), h('ul', { class: 'points' }, r.cautions.map((c) => h('li', null, `${c.text} `, h('span', { class: 'hint' }, from(c.refs)))))] : null);
+      r.cautions.length ? [h('h3', null, 'Warnings before judgement'), h('ul', { class: 'points' }, r.cautions.map((c) => h('li', null, `${c.text} `, h('span', { class: 'hint' }, from(c.refs)))))] : null, clockwork());
   }
   function methods() {
     const r = rec(), v = data?.verdict, said = (name) => v?.methods.find((m) => name.toLowerCase().includes(m.author.toLowerCase().split(/\s+/).at(-1))), words = answerWords(topic(), r.ctx), sides = sidesOf(r), long = (side) => (side === 'unclear' ? 'Unclear' : !sides.worded ? (side === 'yes' ? 'Yes' : 'No') : bare(words[side])), word = (x) => long(Math.abs(x) < 0.75 ? 'unclear' : x > 0 ? 'yes' : 'no');
@@ -139,7 +155,7 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
     show(box.methods, section('Each astrologer\u2019s method'), h('p', { class: 'prose' }, 'The same moment, cast and judged nine ways. Choose a name under the figure to see the whole chart drawn and judged that way.'),
       table([['Astrologer', 'name'], ['By the rules', 'weigh'], ...(v ? [['By the book\u2019s own words']] : []), ['What this rests on']], SCHOOLS.map((s) => { const l = r.lenses.find((x) => x.id === s.id), m = said(s.name); return [h('strong', null, s.name), sides.worded ? [lean(l.score, 12, sides), h('small', null, word(l.score))] : h('span', { class: 'nowrap' }, lean(l.score, 12), ` ${word(l.score)}`), ...(v ? [m ? `${long(m.answer)}. ${m.why}` : ''] : []), basis(s, l.counted)]; })));
   }
-  function heavens() { const S = seats(), open = new Set([...box.sky.querySelectorAll('details[open]>summary')].map((x) => x.textContent)), parts = chartTables(sky(), { clock: rec().clock, roles: S.roles, pair: [S.querent, S.quesited], school: shown()?.school.name ?? opened.result.lead.school.name }); for (const p of parts) if (open.has(p.firstChild.textContent)) p.open = true; show(box.sky, section(shown() ? `The chart in full, the way of ${shown().school.name}` : 'The chart in full'), parts); }
+  function heavens() { const S = seats(), open = new Set([...box.sky.querySelectorAll('details[open]>summary')].map((x) => x.textContent)), parts = chartTables(sky(), { clock: rec().clock, roles: S.roles, pair: [S.querent, S.quesited], school: shown()?.school.name ?? opened.result.lead.school.name }); for (const p of parts) if (open.has(p.firstChild.textContent)) p.open = true; show(box.sky, section(shown() ? `The chart in full, the way of ${shown().school.name}` : 'The chart in full', h('p', { class: 'prose' }, `${FIXED_WORDS}, as in every chart of this app. Positions by Swiss Ephemeris 3.02, for ${whenAsked(rec())}.`)), parts); }
 
   // ---- What really happened ----
   function outcome() {
@@ -166,12 +182,12 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
       table([['Part', 'name'], ['Pages', 'num'], ['Letters', 'num'], ['Opening words', 'num'], ['Passages kept', 'num'], ['Thrown away', 'num']], g.parts.map((p) => [p.title, String(p.pages), p.characters.toLocaleString('en-US'), `${p.seen} of ${p.checks}`, String(p.notes), String(p.dropped)]))));
   }
   function pictures() { const r = rec(); if (!r.images?.length) return null; return h('div', null, h('h3', null, 'Pictures'), shots(r.images)); }
-  function end() { show(box.end, pictures(), twoStep('Delete this chart', 'Delete this chart, its reading and its outcome for good?', 'Delete it', async () => { try { await d.remove(id); go('charts'); say('The chart is deleted.'); } catch (e) { say(explain(e)); } })); }
+  function end() { const r = rec(); show(box.end, pictures(), r.aside ? null : twoStep('Leave this chart out of the memory', 'The chart stays here, but it teaches the app nothing and leaves the tallies. Use this for a trial, or a chart cast for the wrong moment.', 'Leave it out', async () => { try { await d.aside(id); } catch (e) { say(explain(e)); } }), twoStep('Delete this chart', 'Delete this chart, its reading and its outcome for good?', 'Delete it', async () => { try { await d.remove(id); go('charts'); say('The chart is deleted.'); } catch (e) { say(explain(e)); } })); }
 
   // ---- The figure ----
   function lotsFor() { const g = topic().group; return ['Fortune', ...(g === 'Love' ? ['Marriage'] : g === 'Work' ? ['Career'] : g === 'Family' ? ['Children'] : [])]; }
   let lots = null;
-  function figureOptions() { const r = rec(), S = seats(); return { shape: d.state.prefs.shape ?? 'square', lots: lots ?? lotsFor(), title: r.question, note: `${formatWhen(r.moment.jd, r.clock)}, ${r.place.split(',')[0]}`, roles: S.roles, pair: [S.querent, S.quesited], pick: touch, label: `Chart for: ${r.question}` }; }
+  function figureOptions() { const r = rec(), S = seats(); return { shape: d.state.prefs.shape ?? 'square', lots: lots ?? lotsFor(), title: r.question, note: `${whenAsked(r)}, ${placeShort(r.place)}`, roles: S.roles, pair: [S.querent, S.quesited], pick: touch, label: `Chart for: ${r.question}` }; }
   function touch(what) { show(box.touched, account(sky(), what, { clock: rec().clock, roles: seats().roles })); }
   function draw() { if (figure) figure.update(sky(), figureOptions()); else figure = mountFigure(box.figure, sky(), figureOptions()); }
   function controls() {

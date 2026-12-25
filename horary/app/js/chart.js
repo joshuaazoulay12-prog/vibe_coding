@@ -6,8 +6,11 @@ import {
   OUTER, PLANET_NATURE, RULER, SIGNS, STARS, TERMS, TRIPLICITY, elementOf, isMasculine, modeOf,
 } from './tables.js';
 
+/** The same for every chart and every astrologer. No setting can change these. */
+export const FIXED = Object.freeze({ houseSystem: 'R', terms: 'Ptolemy', zodiac: 'tropical' });
+export const FIXED_WORDS = 'Regiomontanus houses, Ptolemy\u2019s terms, tropical zodiac';
 export const DEFAULTS = {
-  houseSystem: 'R', node: 'true', triplicity: 'lilly', terms: 'lilly', orbs: 'lillyWide',
+  ...FIXED, node: 'true', triplicity: 'lilly', orbs: 'lillyWide',
   fiveDegree: 5, fiveDegreeSameSign: true, combust: 8.5, beams: 17, cazimi: 17 / 60, fortune: 'lilly',
 };
 
@@ -35,7 +38,7 @@ export function dignitiesAt(lon, isDay, opts) {
   return {
     house: RULER[sign], exaltation: EXALTATION[sign],
     triplicity: trip[isDay ? 0 : 1], triplicityAll: trip,
-    term: TERMS[opts.terms][sign].find(([, end]) => degree < end)[0],
+    term: TERMS[sign].find(([, end]) => degree < end)[0],
     face: FACES[sign][Math.min(2, Math.floor(degree / 10))],
     detriment: detrimentOf(sign), fall: fallOf(sign),
   };
@@ -112,9 +115,9 @@ export function planetaryHour(eph, jd, lat, lon) {
 
 /** `shared` lets several casts of one moment reuse the same planet positions. */
 export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared = null) {
-  const opts = { ...DEFAULTS, ...options };
+  const opts = { ...DEFAULTS, ...options, ...FIXED };
   const sky = shared?.jd0 === jd ? shared : createSky(eph, jd);
-  const h = eph.houses(jd, lat, lon, opts.houseSystem);
+  const h = eph.houses(jd, lat, lon, FIXED.houseSystem);
   const cusps = h.cusps;
   const sunLon = sky.lon('Sun', jd);
   // Day chart: the Sun stands on the southern side of the Ascendant-Descendant axis.

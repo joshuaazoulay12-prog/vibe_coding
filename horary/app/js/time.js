@@ -49,13 +49,13 @@ export const isValidDate = (y, m, d, gregorian = true) => {
 export function toJulianDay(eph, t, { mode, zone, offset = 0, lon = 0, gregorian = true, which = 0 }) {
   if (!isValidDate(t.year, t.month, t.day, gregorian)) throw new Error('That date does not exist in the chosen calendar.');
   const second = t.second ?? 0, notes = [];
-  let minutes; // offset east of UT
+  let minutes, ms = null; // offset east of UT; the instant in UTC, where the clock was a civil one
   if (mode === 'zone') {
     if (!gregorian) throw new Error('Old-calendar dates need local mean, apparent or fixed-offset time.');
     const found = resolveLocal(zone, { ...t, second });
     if (found.length === 0) throw new Error(`The clocks in ${zone} skipped ${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')} that day (they moved forward). Check the time.`);
     if (found.length > 1) notes.push(`This clock time happened twice (clocks moved back). Using the ${which ? 'second' : 'first'} one.`);
-    minutes = found[Math.min(which, found.length - 1)].offset;
+    ({ offset: minutes, ms } = found[Math.min(which, found.length - 1)]);
     if (t.year < 1970) notes.push('Time-zone records before 1970 can be incomplete. Check the UTC offset shown.');
   } else if (mode === 'offset') minutes = offset;
   else minutes = lon * 4;
@@ -68,8 +68,19 @@ export function toJulianDay(eph, t, { mode, zone, offset = 0, lon = 0, gregorian
     const u = eph.revjul(jd + 1e-9), h = Math.floor(u.hour), m = Math.floor((u.hour - h) * 60);
     jd = eph.utcToJd(u.year, u.month, u.day, h, m, Math.max(0, Math.round(((u.hour - h) * 60 - m) * 60 * 1000) / 1000) % 60).ut1;
   }
-  return { jd, offset: minutes, notes };
+  if (mode === 'offset' && gregorian) ms = utcMs(t.year, t.month, t.day, t.hour, t.minute, second) - minutes * 60000;
+  return { jd, ms: ms ?? Math.round(jdToMs(jd)), offset: minutes, notes };
 }
+/** An instant on the device's clock (milliseconds) as a Julian day in UT1, the same way typed times are turned. */
+export function instantToJd(eph, ms = Date.now()) { const d = new Date(ms); return ms < 63072000000 ? ms / 86400000 + 2440587.5 : eph.utcToJd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds() + d.getUTCMilliseconds() / 1000).ut1; }
+/** The words that make a wrong AM or PM easy to see. */
+export const partOfDay = (hour) => (hour < 5 ? 'in the night' : hour < 12 ? 'in the morning' : hour < 18 ? 'in the afternoon' : hour < 22 ? 'in the evening' : 'late at night');
+/** What the clock on the wall shows at an instant: { year, month, day, hour, minute, second }. `clock` is a zone's name or a fixed offset in minutes. */
+export const wallClock = (ms, clock) => (typeof clock === 'number' ? partsIn('UTC', ms + clock * 60000) : partsIn(clock || 'UTC', ms));
+/** Was the moment known to the second? Charts from before this was kept: yes when they were cast with "Right now", which shows in the seconds. */
+export function isSharp(record) { if (typeof record.sharp === 'boolean') return record.sharp; const s = (((record.moment.jd - 0.5) * 86400) % 60 + 60) % 60; return Math.min(s, 60 - s) > 1.1; }
+/** The question's own moment in words, with seconds when they are known. */
+export const whenAsked = (record, options = {}) => formatWhen(record.moment.ms ? record.moment.ms / 86400000 + 2440587.5 : record.moment.jd, record.clock, { seconds: isSharp(record), ...options });
 
 export const jdToMs = (jd) => (jd - 2440587.5) * 86400000;
 /** `clock` is a time zone's name, or a fixed offset in minutes. */
@@ -87,7 +98,7 @@ export function parseCoordinates(text) {
   const link = s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) ?? s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) ?? s.match(/[?&](?:q|ll|query)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
   if (link) return check(+link[1], +link[2]);
   if (/https?:/i.test(s)) return null;
-  const plain = s.match(/^\(?\s*([+-\u2212]?\d+(?:\.\d+)?)\s*\u00B0?\s*[,;\s]\s*([+-\u2212]?\d+(?:\.\d+)?)\s*\u00B0?\s*\)?$/);
+  const plain = s.match(/^\(?\s*([+\-\u2212]?\d+(?:\.\d+)?)\s*\u00B0?\s*[,;\s]\s*([+\-\u2212]?\d+(?:\.\d+)?)\s*\u00B0?\s*\)?$/);
   if (plain) return check(+plain[1].replace('\u2212', '-'), +plain[2].replace('\u2212', '-'));
   const found = {};
   const num = '(\\d+(?:\\.\\d+)?)', gap = '[\\s\u00B0\u00BA\u2032\u2019\'\u2033\u201D":]*';

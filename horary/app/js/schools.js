@@ -3,6 +3,7 @@
 //   quoted  = no book attached; only what the attached books quote from them
 //   general = no book attached and nothing quoted; general knowledge, not checked against a source
 // Only `book` lenses count toward the verdict. The rest are shown for comparison until a book is added.
+// Houses (Regiomontanus), terms (Ptolemy) and the tropical zodiac are the same for all nine: see FIXED in chart.js.
 //
 // `uses.lilly` turns on Lilly's own conditions and his rules kind by kind (js/lilly.js). Warnock and Houlding work
 // from Christian Astrology and quote it, so it fills in where their books are silent. Frawley teaches several of
@@ -39,9 +40,9 @@ export const SCHOOLS = [
   },
   {
     id: 'bonatti', name: 'Guido Bonatti', status: 'quoted', book: null,
-    options: { houseSystem: 'B', triplicity: 'dorothean', terms: 'egyptian', fiveDegreeSameSign: false },
+    options: { triplicity: 'dorothean', fiveDegreeSameSign: false },
     uses: { strictures: true, hour: false, moonInHealth: true, stars: 0.7, outers: 0, antiscia: 0.5, applyPregnant: true, lilly: true },
-    note: 'Quoted in Houlding (36, 46, 118), Warnock (25, 64, 69) and by Lilly. The house system, terms and triplicities set here are general knowledge.',
+    note: 'Quoted in Houlding (36, 46, 118), Warnock (25, 64, 69) and by Lilly. The triplicities set here are general knowledge.',
   },
   {
     id: 'barclay', name: 'Olivia Barclay', status: 'quoted', book: null,
@@ -63,7 +64,7 @@ export const SCHOOLS = [
   },
   {
     id: 'lavoie', name: 'Alphee Lavoie', status: 'general', book: null,
-    options: { houseSystem: 'P', fiveDegreeSameSign: false },
+    options: { fiveDegreeSameSign: false },
     uses: { strictures: true, hour: false, moonInHealth: true, stars: 0.3, outers: 1, antiscia: 0.3, applyPregnant: true, lilly: true },
     note: 'No attached book. Settings are general knowledge and unverified.',
   },

@@ -9,6 +9,7 @@ import { createSky, norm180 } from '../app/js/sky.js';
 import { factSheet } from '../app/js/facts.js';
 import { article, judge, judgeChart } from '../app/js/judge.js';
 import { WHICH, lillyRules } from '../app/js/lilly.js';
+import { interference } from '../app/js/paths.js';
 import { SCHOOLS, schoolById } from '../app/js/schools.js';
 import { RULER, SIGNS } from '../app/js/tables.js';
 import { TOPICS, topicById, turned } from '../app/js/topics.js';
@@ -89,6 +90,22 @@ test('one planet for both sides is no missing link', () => {
 
 test('a fortune that rules the 8th is no helper of the sick', () => {
   let met = 0; each(['health'], ({ chart, ctx, testimonies }) => { for (const p of ['Jupiter', 'Venus']) { if (![turned(ctx.subject, 8), 8].some((x) => chart.houses[x].ruler === p)) continue; met++; for (const t of testimonies) if (['querent.toBenefic', 'moon.toBenefic', 'health.cure'].includes(t.id)) assert.doesNotMatch(t.text, new RegExp(`(goes to|applies to) ${p}\\b`), t.text); } }); assert.ok(met > 0, 'no such chart in the spread');
+});
+
+test('a planet that gets there first cuts the meeting off, unless the planet it keeps away rules it', () => {
+  const meets = { 'Mars|Saturn': { aspect: 'square', days: 5 }, 'Mars|Venus': { aspect: 'trine', days: 3 }, 'Moon|Mars': { aspect: 'conjunction', days: 1 }, 'Mercury|Mars': { aspect: 'conjunction', days: 12 } };
+  const sky = { contacts: (a, b) => ({ past: [], future: [meets[`${a}|${b}`] ?? meets[`${b}|${a}`]].filter(Boolean) }) }, fake = (ruler = {}) => ({ sky, planets: Object.fromEntries(['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'].map((p) => [p, { dignity: { house: ruler[p] ?? 'Jupiter' } }])), reception: () => ({ by: [], against: [] }) });
+  const met = (chart, pushes) => Object.fromEntries(interference(chart, 'Mars', 'Sun', 10, pushes).map((x) => [x.by, Math.round(x.power * 100) / 100])); assert.deepEqual(met(fake()), { Saturn: 1, Venus: 0.7, Moon: 0.15 }, 'later contacts do not count, and the Moon hardly does');
+  assert.deepEqual(met(fake({ Saturn: 'Sun' })), { Venus: 0.7, Moon: 0.15, Saturn: 0.1 }); assert.deepEqual(met(fake(), true), { Saturn: 0.5, Venus: 0.35, Moon: 0.08 }, 'where only the time is asked it delays');
+});
+
+test('no meeting that another planet cuts off ever speaks for yes', () => {
+  let cut = 0; each(['job_get', 'love_will', 'money_owed', 'other', 'property_buy'], ({ topic, school, testimonies }) => { for (const t of testimonies) if (/^path\..*\.blocked$/.test(t.id) && /prevents it/.test(t.text)) { cut++; assert.ok(t.points <= 0, `${topic.id} ${school.id}: ${t.points} ${t.text}`); } }); assert.ok(cut > 10, `${cut} meetings cut off`);
+});
+
+test('leaving a place: yes means going, and an asker who asks "will I still be here" is answered in those words', () => {
+  assert.equal(guessTopic('Will I still be living in Peru on June 10th, 2027?'), 'leave'); const t = topicById('leave'), seen = new Set(); assert.match(t.yes, /leave|move|go/i); assert.match(t.no, /stay|remain/i);
+  each(['leave'], ({ testimonies, score }) => { assert.ok(Number.isFinite(score)); for (const x of testimonies) if (x.id.startsWith('leave.')) seen.add(x.id); }); assert.ok(seen.size >= 4, [...seen].join());
 });
 
 test('a hidden malefic far from the 12th cusp weighs half', () => {

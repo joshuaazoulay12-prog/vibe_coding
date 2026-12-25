@@ -14,6 +14,12 @@ export function createPlaces(text) {
     const [cc, admin] = regions[r].split('|');
     return { name, admin, country: countryName(cc) ?? cc, lat: +lat, lon: +lon, zone: zones[z], label: [name, admin !== name ? admin : '', countryName(cc)].filter(Boolean).join(', ') };
   };
+  /** The nearest of the 6,000 largest places, to tell two villages of one name apart. */
+  let large; const largest = () => (large ??= lines.slice(2, 6002).map((l) => { const f = l.split('\t'); return [f[0], +f[2], +f[3]]; }));
+  function beside(p) {
+    let best = null, d = Infinity; const c = Math.cos((p.lat * Math.PI) / 180); for (const [name, la, lo] of largest()) { const dy = la - p.lat, dx = (((lo - p.lon + 540) % 360) - 180) * c, e = dy * dy + dx * dx; if (e < d) { d = e; best = name; } }
+    const km = Math.sqrt(d) * 111.19; return km < 1 || best === p.name || km > 400 ? '' : `near ${best}, ${Math.round(km)} km`;
+  }
   function search(query, max = 8) {
     const [head, ...rest] = query.split(',').map(fold).filter(Boolean);
     if (!head || head.length < 2) return [];
@@ -29,7 +35,7 @@ export function createPlaces(text) {
     let hits = [...exact, ...prefix].slice(0, max);
     // "washington dc" or "paris texas" typed without a comma
     if (!hits.length && !rest.length && head.includes(' ')) { const w = head.split(' '); for (let k = w.length - 1; k > 0 && !hits.length; k--) return search(`${w.slice(0, k).join(' ')}, ${w.slice(k).join(' ')}`, max); }
-    return hits.map(read);
+    return hits.map((i) => { const p = read(i); return { ...p, near: i < 6002 ? '' : beside(p) }; });
   }
   function nearest(lat, lon) {
     let best = null, d = Infinity; const c = Math.cos((lat * Math.PI) / 180);

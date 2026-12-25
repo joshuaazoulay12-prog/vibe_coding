@@ -4,11 +4,12 @@
 // numbers for testimonies of perfection. The rules are the books'; the weights are a judgement.
 import { castChart, MAJOR, formatPosition } from './chart.js';
 import { createSky, norm180 } from './sky.js';
-import { CLASSICAL, EXALTATION, PLANET_NATURE, RULER, SIGNS, inGroup, modeOf } from './tables.js';
+import { CLASSICAL, EXALTATION, HOUSE_MEANING, PLANET_NATURE, RULER, SIGNS, inGroup, modeOf } from './tables.js';
 import { SCHOOLS } from './schools.js';
 import { SIDES, topicById, turned } from './topics.js';
 import * as X from './paths.js';
 import { lillyRules } from './lilly.js';
+import { takesDeadline } from './deadline.js';
 import { aboutSelf, aboutSides, aboutThem, answerWords, inUnits, nameOf, sideNames, sideWords } from './voice.js';
 
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -77,7 +78,7 @@ export function judgeChart(chart, topic, ctx = {}) {
   /** Signs that take long to rise: Cancer to Sagittarius, or the other six south of the equator (CA 92). */
   const slowRising = (sign) => inGroup(chart.lat < 0 ? 'shortAscension' : 'longAscension', sign);
   const extra = { notes: [] }, remark = (label, text, refs) => { extra.notes.push({ label: names ? aboutSides(label, names) : self ? label : aboutThem(label, who), text: voice(text), refs }); };
-  const heading = (a, b) => X.direct(chart, a, b, moonHelps);
+  const heading = (a, b) => X.direct(chart, a, b, !!ctx.when);
 
   // ---------- pieces shared by many questions ----------
 
@@ -100,8 +101,8 @@ export function judgeChart(chart, topic, ctx = {}) {
     if (r1.against.length) notes.push(`${d.a} stands in the ${r1.against[0]} of ${d.b}`); if (r2.against.length) notes.push(`${d.b} stands in the ${r2.against[0]} of ${d.a}`);
     if (long && d.aspect === 'square') notes.push('in signs of long ascension, where a square works much like a trine'); if (long && d.aspect === 'sextile') notes.push('in signs of long ascension, where a sextile works more like a square');
     if (d.turns) notes.push('but they are moving apart now, and meet only after one of them turns');
-    if (block) notes.push(`but ${block.by} reaches ${block.to} first by ${block.aspect}, in ${span(block.days)}, and gets in the way`);
-    const refs = { conjunction: ['CA 125'], trine: ['CA 125'], sextile: ['CA 125'], square: ['CA 125'], opposition: ['CA 125', 'Frawley 55, 63'] }[d.aspect].concat(long && ['square', 'sextile'].includes(d.aspect) ? ['CA 181, 220, 401'] : [], block ? ['CA 110 to 113', 'Frawley 20, 26'] : []);
+    if (block) notes.push(`but ${block.by} reaches ${block.to} first by ${block.aspect}, in ${span(block.days)}, and ${ctx.when ? 'delays it' : block.power >= 0.95 ? 'prevents it' : 'gets in the way'}`);
+    const refs = { conjunction: ['CA 125'], trine: ['CA 125'], sextile: ['CA 125'], square: ['CA 125'], opposition: ['CA 125', 'Frawley 55, 63'] }[d.aspect].concat(long && ['square', 'sextile'].includes(d.aspect) ? ['CA 181, 220, 401'] : [], block ? ['CA 110 to 113, 125, 301', ctx.when ? 'Frawley 52' : 'Frawley 20, 26, 83', 'Warnock 28'] : []);
     return { ...d, block, score: v * w, id: `path.${d.aspect}${oneWay ? '.received' : ''}${block ? '.blocked' : ''}`, refs, text: `${n(d.a)} applies to ${n(d.b)} by ${d.aspect}, exact in ${span(d.days)}${notes.length ? `: ${notes.join('; ')}` : ''}.` };
   }
 
@@ -175,7 +176,9 @@ export function judgeChart(chart, topic, ctx = {}) {
     if (!moonAllowed || !e || !uses.strictures && scale < 1) return;
     const other = e.b, r = chart.reception('Moon', other), received = r.by.some((k) => k !== 'face');
     if (other === A || other === B) return;
-    if (BENEFIC.includes(other)) say('moon.toBenefic', 'Moon', scale * (X.isHard(e.aspect) ? 0.6 : worth(P[other]) > 0 ? 1.8 : 1.2), `The Moon next reaches ${other} by ${e.aspect}, in ${span(e.days)}.`, ['CA 298 to 299']);
+    // A benefic that keeps her from the planet she is wanted for is no help here.
+    const bars = A !== 'Moon' && B !== 'Moon' && heading('Moon', B)?.blockers.some((x) => x.by === other && x.power >= 0.35);
+    if (BENEFIC.includes(other) && !bars) say('moon.toBenefic', 'Moon', scale * (X.isHard(e.aspect) ? 0.6 : worth(P[other]) > 0 ? 1.8 : 1.2), `The Moon next reaches ${other} by ${e.aspect}, in ${span(e.days)}.`, ['CA 298 to 299']);
     if (MALEFIC.includes(other) && !received) say('moon.toMalefic', 'Moon', scale * (X.isHard(e.aspect) || e.aspect === 'conjunction' ? -1.8 : -0.5), `The Moon next reaches ${other} by ${e.aspect}, in ${span(e.days)}, without reception.`, ['CA 299, 301']);
   }
   /** A planet in its last three degrees shows the condition it is about to have (Frawley 38, 126). */
@@ -444,6 +447,38 @@ export function judgeChart(chart, topic, ctx = {}) {
       outers([cuspPoint(Q), cuspPoint(h(4))], 0.8); timingPath = here === there ? null : heading(here, there);
     },
 
+    /**
+     * Will they go, or still be there on a given day? This asks what happens; `stay` above asks what is best. Here is the 1st, the
+     * present home the 4th, the other place the 7th (Warnock 86). Yes means they go.
+     */
+    leave() {
+      const home = lord(h(4)), last = (p) => (P[p].retrograde ? P[p].degree <= 2 : P[p].degree >= 28), mode = (sign) => modeOf(sign); addRole(home, 'the present home');
+      const pairs = [{ a: A, b: B }]; if (moonHelps) pairs.push({ a: 'Moon', b: B, w: 0.8 });
+      const { best } = perfection(pairs, { none: -2.5, scale: 0.8 }); timingPath = best;
+      if (P[B].house === Q) say('leave.placeComes', 'House', 2.5, `${n(B)} is in the ${ord(Q)} house: the other place draws you in.`, ['Warnock 133', 'CA 126, 304']);
+      if (P[A].house === H) say('leave.going', 'House', 2.5, `${n(A)} is already in the ${ord(H)} house, the place you would go to.`, ['Frawley 47 to 51', 'Warnock 86']);
+      if (P[A].house === h(4)) say('leave.atHome', 'House', -2.2, `${n(A)} is in the ${ord(h(4))} house, your present home: you stay.`, ['Warnock 88 to 89']);
+      if (home !== A && P[home].house === H) say('leave.homeInSeventh', 'House', -1.2, `${n(home)} is in the ${ord(H)} house: an argument against moving.`, ['CA 212', 'Warnock 99']);
+      const m = mode(P[A].sign), rising = mode(chart.houses[Q].sign);
+      say(`leave.${m}`, 'Condition', { fixed: -2.4, common: 0.5, movable: 1 }[m], `${n(A)} is in ${m === 'fixed' ? 'a fixed sign, which stays put' : m === 'movable' ? 'a movable sign, which shows change' : 'a common sign, which shows travel'}.`, m === 'common' ? ['Warnock 89'] : ['Frawley 49 to 50', 'CA 300']);
+      if (moonHelps && mode(P.Moon.sign) !== 'common') say('leave.moonSign', 'Moon', mode(P.Moon.sign) === 'fixed' ? -0.8 : 0.5, `The Moon is in a ${mode(P.Moon.sign)} sign.`, ['CA 300']);
+      if (rising !== 'common') say('leave.angles', 'Condition', rising === 'fixed' ? -0.8 : 0.8, `${cap(rising)} signs are on the ${ord(Q)} and ${ord(H)} houses: ${rising === 'fixed' ? 'things are likely to go on as they are' : 'things are on the move'}.`, [rising === 'fixed' ? 'Warnock 97' : 'Warnock 133']);
+      if (last(A)) say('leave.changing', 'Condition', 2.4, `${n(A)} is about to leave its sign: a change is at hand.`, ['Warnock 98 to 99', 'Frawley 126']);
+      if (home !== A && last(home)) say('leave.homeChanging', 'Condition', 1.4, `${n(home)} is about to leave its sign: the home is about to change.`, ['Warnock 98 to 99']);
+      if (chart.houses[Q].degree >= 27) say('leave.lastDegrees', 'Condition', 1.2, `The last degrees of ${SIGNS[chart.houses[Q].sign]} are on the ${ord(Q)} cusp: the situation is about to change.`, ['Warnock 98 to 99']);
+      if (P[A].stationary) say('leave.still', 'Condition', -1.5, `${n(A)} is standing still.`, ['Frawley 46']);
+      for (const [house, s, l] of [[Q, 1, 'where you are'], [h(4), 0.8, 'the present home']]) for (const p of occupants(house)) {
+        if (p === A || p === B || p === home) continue; const bad = MALEFIC.includes(p) && worth(P[p]) < 1.5;
+        if (bad) say('leave.pushed', 'House', 0.9 * s, `${p}, ${worthWords(P[p])}, is in the ${ord(house)} house, ${l}, and makes it hard to stay.`, ['CA 212 to 214']); else if (BENEFIC.includes(p) && !P[p].debility.length) say('leave.comfort', 'House', -0.9 * s, `${p} is in the ${ord(house)} house, ${l}, and makes it good to stay.`, ['CA 214']);
+      }
+      const from = X.neighbours(chart, 'Moon').last?.with; if (moonHelps && (BENEFIC.includes(from) || MALEFIC.includes(from))) say('leave.moonFrom', 'Moon', BENEFIC.includes(from) ? -0.5 : 0.5, `The Moon has just left ${from}, ${BENEFIC.includes(from) ? 'which speaks for staying' : 'which speaks for going'}.`, ['CA 213 to 214']);
+      voidMoon(-3);
+      if (uses.outers) for (const [point, l] of [[Q, 'where you are'], [h(4), 'the present home']]) { const orb = Math.abs(norm180(P.Uranus.lon - chart.cusps[point])); if (orb <= 2.5) say('leave.uranus', 'Outer planet', 1.2 * uses.outers, `Uranus stands on the ${ord(point)} cusp (within ${orb.toFixed(1)}\u00B0), ${l}: a sudden change.`, ['Frawley 61, 68', 'Warnock 19, 84']); }
+      const size = (p) => worth(P[p]) + (P[p].angularity === 'angular' ? 1 : [6, 8, 12].includes(P[p].house) ? -1.2 : 0) - (burnt(P[p]) ? 3 : 0) - (P[p].retrograde ? 0.8 : 0), better = size(A) + (home !== A && home !== B ? 0.5 * size(home) : 0) - size(B);
+      remark('Where you would be better off', Math.abs(better) < 0.8 ? `${n(A)} is ${worthWords(P[A])} and ${n(B)} is ${worthWords(P[B])}: neither place is clearly the better one.` : `${n(A)} is ${worthWords(P[A])} in ${inHouse(A)}; ${n(B)} is ${worthWords(P[B])} in ${inHouse(B)}. ${better > 0 ? 'Where you are now looks better' : 'The other place looks better'}, which is a separate matter from what will happen.`, ['CA 212, 370 to 371', 'Warnock 131 to 133']);
+      const boss = lord(h(10)), work = chart.reception(boss, home).by.length || P[boss].house === h(4); if (work && boss !== A) remark('Work and home', `${n(boss)}, ruler of the ${ord(h(10))}, ${P[boss].house === h(4) ? `is in the ${ord(h(4))} house` : `stands in a dignity of ${n(home)}`}: work is tied to the present home.`, ['Warnock 132']);
+    },
+
     keep() {
       const heavy = X.lighter(A, B) ? B : A, p = P[heavy];
       if (p.angularity === 'angular' && p.house !== 4) say('keep.angular', 'House', 3.5, `${n(heavy)}, the slower of the two, is angular in ${inHouse(heavy)}: the post is kept.`, ['CA 447']);
@@ -703,12 +738,23 @@ export function judgeChart(chart, topic, ctx = {}) {
   }
 
   methods[topic.mode]();
+  standsInTheWay();
   if (own || topic.mode === 'omen') lillyRules({ chart, P, A, B, Q, H, h, lord, subject, topic, ctx, uses, say, remark, n, addRole, heading, major, worth, worthWords, burnt, nearCusp, occupants, nodeIn, inHouse, ord, span, list, moonHelps, moonAllowed, role, withTail, slowRising, self, who, path: timingPath });
   // A time limit in the question: compare it with the soonest reading of the degrees (Frawley 32, 95).
   const pace = timingPath?.travel !== undefined && timingPath.kind !== 'separated' ? X.timing(chart, timingPath, topic.units) : null;
-  if (ctx.limitDays && pace) {
+  if (ctx.limitDays && pace && takesDeadline(topic)) {
     const soonest = pace.amount * UNIT_DAYS[pace.lilly[0]], fits = soonest <= ctx.limitDays * 1.15;
     say(fits ? 'limit.within' : 'limit.beyond', 'Timing', fits ? 0.5 : topic.mode === 'survive' ? 4 : -9, `It needs ${inUnits(pace.amount, [pace.lilly[0]])} and the limit is ${span(ctx.limitDays)}: ${fits ? 'it fits' : 'too late'}.`, ['Frawley 32, 95', 'CA 175 to 176']);
+  }
+
+  /** Who or what comes between: the planet that gets there first, told by the houses it rules and the one it stands in (CA 301, nos. 33 and 38). */
+  function standsInTheWay() {
+    if (['contest', 'omen', 'lost'].includes(topic.mode)) return; const pairs = [[A, B], ...(moonHelps ? [['Moon', B]] : [])];
+    for (const [a, b] of pairs) {
+      const d = a === b ? null : heading(a, b), x = d?.blockers.find((y) => y.power >= 0.35 && y.by !== A && y.by !== B); if (!x) continue;
+      const own = chart.houses.slice(1).filter((c) => c.ruler === x.by).map((c) => ((c.number - subject + 12) % 12) + 1), at = ((P[x.by].house - subject + 12) % 12) + 1;
+      remark('Who or what comes between', `${x.by} reaches ${n(x.to)} by ${x.aspect} in ${span(x.days)}, before ${n(a)} and ${n(b)} can meet.${own.length ? ` It rules the ${list(own.map(ord))} house${own.length > 1 ? 's' : ''} (${own.map((k) => HOUSE_MEANING[k]).join('; ')})` : ' It rules no house cusp'} and stands in the ${ord(at)} (${HOUSE_MEANING[at]}). Look there for the person or the cause.`, ['CA 301', 'Frawley 117']); return;
+    }
   }
 
   /** Every span of degrees the books would read as time: aspects to come, and degrees left in a sign. */
@@ -763,7 +809,7 @@ export function cautions(chart, topic, { A, Q, H, uses }) {
 export function judge(eph, moment, topicId, ctx = {}) {
   const topic = topicById(topicId), sky = createSky(eph, moment.jd), books = ctx.books ?? [];
   const lenses = SCHOOLS.map((school) => {
-    const chart = castChart(eph, moment, { ...school.options, ...(ctx.houseSystem ? { houseSystem: ctx.houseSystem } : {}) }, sky);
+    const chart = castChart(eph, moment, school.options, sky);
     const counted = school.status === 'book' || books.includes(school.id);
     return { school, counted, chart, ...judgeChart(chart, topic, { ...ctx, uses: school.uses }) };
   });

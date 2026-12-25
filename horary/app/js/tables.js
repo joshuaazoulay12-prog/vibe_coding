@@ -25,21 +25,16 @@ export const TRIPLICITY = {
   dorothean: [['Sun', 'Jupiter', 'Saturn'], ['Venus', 'Moon', 'Mars'], ['Saturn', 'Mercury', 'Jupiter'], ['Venus', 'Mars', 'Moon']], // Warnock's practice
 };
 
+// Ptolemy's terms as Lilly prints them in his "Table of the Essential Dignities of the Planets according to Ptolomy"
+// (CA 104). Houlding prints the same table (145), but for one degree: Jupiter's term in Gemini ends at 13 there.
 // [ruler, end degree] in each sign; a planet is in the term whose end degree exceeds its own.
 const T = (s) => s.split(' ').map((x) => [ABBR[x.slice(0, 2)], Number(x.slice(2))]);
 const ABBR = { Su: 'Sun', Mo: 'Moon', Me: 'Mercury', Ve: 'Venus', Ma: 'Mars', Ju: 'Jupiter', Sa: 'Saturn' };
-export const TERMS = {
-  lilly: [ // CA 104 (source PDF page 128), checked against Houlding's printed table
-    'Ju6 Ve14 Me21 Ma26 Sa30', 'Ve8 Me15 Ju22 Sa26 Ma30', 'Me7 Ju14 Ve21 Sa25 Ma30', 'Ma6 Ju13 Me20 Ve27 Sa30',
-    'Sa6 Me13 Ve19 Ju25 Ma30', 'Me7 Ve13 Ju18 Sa24 Ma30', 'Sa6 Ve11 Ju19 Me24 Ma30', 'Ma6 Ju14 Ve21 Me27 Sa30',
-    'Ju8 Ve14 Me19 Sa25 Ma30', 'Ve6 Me12 Ju19 Ma25 Sa30', 'Sa6 Me12 Ve20 Ju25 Ma30', 'Ve8 Ju14 Me20 Ma26 Sa30',
-  ].map(T),
-  egyptian: [ // general knowledge, not in the attached books; only offered as an option
-    'Ju6 Ve12 Me20 Ma25 Sa30', 'Ve8 Me14 Ju22 Sa27 Ma30', 'Me6 Ju12 Ve17 Ma24 Sa30', 'Ma7 Ve13 Me19 Ju26 Sa30',
-    'Ju6 Ve11 Sa18 Me24 Ma30', 'Me7 Ve17 Ju21 Ma28 Sa30', 'Sa6 Me14 Ju21 Ve28 Ma30', 'Ma7 Ve11 Me19 Ju24 Sa30',
-    'Ju12 Ve17 Me21 Sa26 Ma30', 'Me7 Ju14 Ve22 Sa26 Ma30', 'Me7 Ve13 Ju20 Ma25 Sa30', 'Ve12 Ju16 Me19 Ma28 Sa30',
-  ].map(T),
-};
+export const TERMS = [
+  'Ju6 Ve14 Me21 Ma26 Sa30', 'Ve8 Me15 Ju22 Sa26 Ma30', 'Me7 Ju14 Ve21 Sa25 Ma30', 'Ma6 Ju13 Me20 Ve27 Sa30',
+  'Sa6 Me13 Ve19 Ju25 Ma30', 'Me7 Ve13 Ju18 Sa24 Ma30', 'Sa6 Ve11 Ju19 Me24 Ma30', 'Ma6 Ju14 Ve21 Me27 Sa30',
+  'Ju8 Ve14 Me19 Sa25 Ma30', 'Ve6 Me12 Ju19 Ma25 Sa30', 'Sa6 Me12 Ve20 Ju25 Ma30', 'Ve8 Ju14 Me20 Ma26 Sa30',
+].map(T);
 export const FACES = ['Ma Su Ve', 'Me Mo Sa', 'Ju Ma Su', 'Ve Me Mo', 'Sa Ju Ma', 'Su Ve Me', 'Mo Sa Ju', 'Ma Su Ve', 'Me Mo Sa', 'Ju Ma Su', 'Ve Me Mo', 'Sa Ju Ma']
   .map((s) => s.split(' ').map((x) => ABBR[x])); // CA 104
 

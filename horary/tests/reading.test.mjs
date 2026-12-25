@@ -100,7 +100,7 @@ test('when Claude cannot say, the guess from the words stands, and an unknown ki
 
 test('a chart can be judged again as another kind, and the old reading goes', async () => {
   const store = openMemoryStore(), desk = deskWith({ hosted: false }, store), { record, saving } = await desk.cast({ ...input('Will I get the job at the bank?', 'job_get'), ctx: { subject: 1, limitDays: 9 } }); await saving; await store.set('readings', record.id, { verdict: { headline: 'old' }, notes: [], talk: [{ q: 'a', a: 'b' }] });
-  await desk.rejudge(record.id, { topic: 'job_keep', ctx: { subject: 5, called: 'son', asked: 'reverse' } }); const now = desk.find(record.id); assert.equal(now.topic, 'job_keep'); assert.equal(now.ctx.limitDays, 9); assert.equal(now.kind.by, 'you'); assert.equal(now.reading, null); assert.equal(now.moment.jd, record.moment.jd); assert.notDeepEqual(now.testimonies, record.testimonies);
+  await desk.rejudge(record.id, { topic: 'job_keep', ctx: { subject: 5, called: 'son', asked: 'reverse' } }); const now = desk.find(record.id); assert.equal(now.topic, 'job_keep'); assert.equal(now.ctx.limitDays, undefined, 'a post that is kept is no event with a last day'); assert.equal(now.kind.by, 'you'); assert.equal(now.reading, null); assert.equal(now.moment.jd, record.moment.jd); assert.notDeepEqual(now.testimonies, record.testimonies);
   assert.deepEqual(await store.get('readings', record.id), { id: record.id, talk: [{ q: 'a', a: 'b' }] }); assert.deepEqual(answerWords(topicById('job_keep'), now.ctx), { yes: 'They keep it', no: 'They leave or lose it' }); assert.equal((await store.list('charts')).length, 1);
 });
 

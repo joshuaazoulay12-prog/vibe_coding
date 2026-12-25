@@ -10,9 +10,13 @@ import { aboutSelf, aboutThem, answerWords, nameOf } from './voice.js';
 import { actualSign, calibration, reliability, review, similar, trackRecord, weigher } from './learn.js';
 import { createLibrary, removeBook, saveBook } from './books.js';
 import { fitReading, newId } from './store.js';
+import { daysUntil, deadlineIn, deadlineOf, takesDeadline, withDeadline } from './deadline.js';
+import { isSharp } from './time.js';
 import * as Reader from './reader.js';
 
-const settledOnly = (list, except) => list.filter((r) => r.actual && r.id !== except);
+/** Charts that teach: the outcome is known, and the chart was not put aside (a wrong clock time, a trial). */
+const settledOnly = (list, except) => list.filter((r) => r.actual && !r.aside && r.id !== except);
+const plainWords = (t) => String(t).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const slim = (t) => ({ id: t.id, group: t.group, points: Math.round(t.points * 100) / 100, text: t.text, refs: t.refs, schools: t.schools });
 
 export function createDesk({ platform, eph, store, rest = () => new Promise((r) => setTimeout(r, 0)), wait }) {
@@ -39,7 +43,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   const weights = (result, weight) => Object.fromEntries([...new Set(result.lenses.flatMap((l) => l.testimonies.map((t) => t.id)))].map((id) => [id, Math.round(weight(id) * 1000) / 1000]).filter(([, w]) => w !== 1));
   /** Judges a record's moment again with everything known now. */
   async function assess(record, reading) {
-    const ctx = context(record), result = judge(eph, record.moment, record.topic, ctx), steady = await steadiness(eph, record.moment, record.topic, ctx, result, rest), track = trackRecord(settledOnly(state.charts, record.id), record.topic), c = confidence(result, { steady, reading, track });
+    const ctx = context(record), result = judge(eph, record.moment, record.topic, ctx), steady = await steadiness(eph, record.moment, record.topic, ctx, result, rest, isSharp(record)), track = trackRecord(settledOnly(state.charts, record.id), record.topic), c = confidence(result, { steady, reading, track });
     const L = result.lead;
     return { result, fields: {
       answer: c.answer, confidence: c.value, complete: c.complete, factors: c.factors, score: Math.round(result.score * 100) / 100, ruleAnswer: result.answer, agreement: result.agreement, weights: weights(result, ctx.weight), testimonies: result.testimonies.map(slim), cautions: result.cautions.map(({ id, cost, text, refs }) => ({ id, cost, text, refs })),
@@ -59,29 +63,37 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   /**
    * Settles the kind of question and the person before a chart is judged. What was chosen by hand stands; Claude is asked for the
    * rest, and when it cannot be asked the guess from the words stands. `pick` holds the choices made by hand: topic, subject, house,
-   * sides, me, them. Null when nobody can tell the kind.
+   * sides, me, them, limit. `asked` is the local day of the question ({ year, month, day }), `jd` and `offset` its moment. Null when nobody can tell the kind.
    */
-  async function decide({ question, background = '', pick = {}, ask = true, signal }) {
-    const has = (k) => pick[k] !== undefined, c = ask && !(has('topic') && has('subject')) ? await sort({ question, background, topic: pick.topic, subject: pick.subject }, { signal }) : null;
+  async function decide({ question, background = '', pick = {}, ask = true, signal, asked = null, jd = null, offset = 0 }) {
+    const has = (k) => pick[k] !== undefined, c = ask && !(has('topic') && has('subject')) ? await sort({ question, background, topic: pick.topic, subject: pick.subject, today: asked ? new Date(Date.UTC(asked.year, asked.month - 1, asked.day)).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) : '' }, { signal }) : null;
     const topic = pick.topic ?? c?.topic ?? guessTopic(question); if (!has('topic') && !has('house') && !c && topic === 'other') return null;
     const same = c?.topic === topic, subject = pick.subject ?? c?.subject, find = (k) => (has(k) ? pick[k] : same && c[k] ? c[k] : undefined), known = subject ?? guessSubject(question, topic);
-    const ctx = contextFor(question, topic, { subject: known, called: c?.subject === known ? c.called : undefined, house: find('house'), sides: find('sides'), me: has('me') ? pick.me : known === 1 && state.prefs.me ? state.prefs.me : find('me'), them: find('them'), ...(same ? { asked: c.asked, open: c.open } : {}) });
-    return { topic, ctx, kind: { by: has('topic') ? 'you' : c ? 'claude' : 'words' } };
+    const ctx = contextFor(question, topic, { subject: known, called: c?.subject === known ? c.called : undefined, house: find('house'), sides: find('sides'), me: has('me') ? pick.me : known === 1 && state.prefs.me ? state.prefs.me : find('me'), them: find('them'), ...(same ? { asked: c.asked, open: c.open, when: c.when } : {}) });
+    // The last day: by hand first, then as Claude reads it, then from the words. Claude may also find that a date in the question sets no limit.
+    const [last, by] = has('limit') ? [pick.limit, 'you'] : same && c.limit !== undefined ? [c.limit, 'claude'] : [asked ? deadlineIn(question, topic, asked)?.date : '', 'words'], holds = last && jd !== null && takesDeadline(topicById(topic)) && daysUntil(last, jd, offset) > 0;
+    return { topic, ctx: withDeadline(ctx, holds ? last : null, by, jd, offset), kind: { by: has('topic') ? 'you' : c ? 'claude' : 'words' } };
   }
 
   /** Casts and judges. `saving` resolves to null once the chart is stored, or to what went wrong.
-   * input: { question, background, topic, ctx, kind, moment:{jd,lat,lon}, clock, whenText, place, depth, web, images:[{blob,name}] } */
+   * input: { question, background, topic, ctx, kind, moment:{jd,ms,lat,lon}, sharp, clock, whenText, offset, place, depth, web, replaces?, images:[{blob,name}] } */
   async function cast(input) {
     const id = newId(), { images = [], ...rest_ } = input, record = { id, made: new Date().toISOString(), outcome: null, actual: null, reading: null, images: images.map((x) => ({ name: x.name })), ...rest_ };
     const { fields } = await assess(record, null); Object.assign(record, fields);
     if (images.length) pictures.set(id, images.map((x) => x.blob));
     const saving = keep(record).then(async () => {
+      if (record.replaces && find(record.replaces)) await aside(record.replaces, { why: 'corrected', by: id });
       if (!images.length) return; const saved = []; let lost = 0;
       for (const x of images) { try { const up = await platform.upload(x.blob); saved.push({ name: x.name, ...(up ? { asset: up.id } : {}) }); if (!up) lost++; } catch { saved.push({ name: x.name }); lost++; } }
       await keep({ ...find(id), images: saved, picturesLost: lost });
     }).then(() => null, (e) => e);
     return { record, saving };
   }
+  /** Keeps a chart out of the memory without losing it. `why`: corrected (another chart has the right time or place) or yours. */
+  const aside = (id, { why = 'yours', by = null } = {}) => keep({ ...find(id), aside: { at: new Date().toISOString(), why, ...(by ? { by } : {}) } });
+  const countAgain = (id) => keep({ ...find(id), aside: null });
+  /** The latest chart cast for the same words, unless it was put aside. */
+  const askedBefore = (question) => { const w = plainWords(question); return w ? state.charts.filter((r) => !r.aside && plainWords(r.question) === w).sort((a, b) => String(b.made).localeCompare(String(a.made)))[0] ?? null : null; };
 
   /** The full chart behind a saved record, for the figure, the tables and the reader. */
   function open(id) {
@@ -91,7 +103,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     if (describe) describe.rows = describe.rows.map((x) => ({ ...x, text: article(aboutSelf(topic, record.ctx) ? x.text : aboutThem(x.text, nameOf(topic, record.ctx))) }));
     return { record, result, chart, describe };
   }
-  const facts = (record, result) => factSheet(result, { question: record.question, background: record.background, whenText: record.whenText, placeText: record.place, lat: record.moment.lat, lon: record.moment.lon, zone: record.clock });
+  const facts = (record, result) => factSheet(result, { question: record.question, background: record.background, whenText: record.whenText, placeText: record.place, lat: record.moment.lat, lon: record.moment.lon, zone: record.clock, sharp: isSharp(record), deadline: deadlineOf(record), eph });
 
   const wordsOf = (r) => answerWords(topicById(r.topic), r.ctx), happenedWords = (r) => (r.actual === 'partly' ? 'partly, or mixed' : wordsOf(r)[r.actual]), saidWords = (r) => (r.answer === 'unclear' ? 'no clear answer' : wordsOf(r)[r.answer]);
   /** Earlier charts and worked examples that resemble this one. */
@@ -139,9 +151,9 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     } catch (e) { run.busy = false; run.error = e; run.stage = 'stopped'; tell('run', id); } finally { over(); }
   }
   /** Judges the same moment again as another kind of question or about somebody else. A reading made for the old kind no longer fits and goes; one that was running starts afresh. */
-  async function rejudge(id, { topic, ctx }) {
+  async function rejudge(id, { topic, ctx, limit }) {
     const run = state.runs.get(id), again = run?.busy ? { mode: run.mode, web: run.web } : null; if (run?.busy) { run.stop(); await run.over; } state.runs.delete(id);
-    const old = find(id), { limitDays, houseSystem } = old.ctx, record = { ...old, topic, ctx: { ...ctx, ...(limitDays ? { limitDays } : {}), ...(houseSystem ? { houseSystem } : {}) }, kind: { by: 'you' }, reading: null }, { fields } = await assess(record, null);
+    const old = find(id), was = deadlineOf(old), last = takesDeadline(topicById(topic)) ? limit ?? was : null, record = { ...old, topic, ctx: withDeadline(ctx, last || null, last === was ? old.ctx.limitBy ?? 'you' : 'you', old.moment.jd, old.offset ?? 0), kind: { by: 'you' }, reading: null }, { fields } = await assess(record, null);
     const saved = await store.get('readings', id); if (saved?.talk?.length) await store.set('readings', id, { talk: saved.talk }); else if (saved) await store.remove('readings', id); await store.remove('readings', draftOf(id)).catch(() => {});
     await keep({ ...record, ...fields }); if (again) read(id, again); return find(id);
   }
@@ -182,6 +194,6 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     return { settled: settled.length, track: trackRecord(settled, 'general').all, bands: calibration(settled), rows: table.map((x) => ({ ...x, text: text.get(x.id) })).sort((a, b) => b.total - a.total || Math.abs(b.weight - 1) - Math.abs(a.weight - 1)), lessons: settled.filter((r) => r.lesson) };
   }
 
-  return { state, start, sort, decide, cast, rejudge, open, read, follow, stop, reading, settle, unsettle, remove, prefer, alike, learned, review, actualSign, facts, find, happenedWords, on: (f) => { listeners.add(f); return () => listeners.delete(f); },
+  return { state, start, sort, decide, cast, aside, countAgain, askedBefore, rejudge, open, read, follow, stop, reading, settle, unsettle, remove, prefer, alike, learned, review, actualSign, facts, find, happenedWords, on: (f) => { listeners.add(f); return () => listeners.delete(f); },
     addBook: (book, progress) => saveBook(store, book, progress), removeBook: (book) => removeBook(store, book), loadLibrary: (progress) => library.load(state.books, progress) };
 }

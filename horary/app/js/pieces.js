@@ -12,7 +12,9 @@ export const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 
 export const signed = (v, digits = 1) => `${Math.abs(v) < 0.5 * 10 ** -digits ? '' : v < 0 ? '\u2212' : '+'}${Math.abs(v).toFixed(digits)}`;
 export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export const planet = (id, after) => h('span', { class: 'nowrap' }, glyph(id, { size: 18 }), glyphName(id), after);
-export const position = (lon) => { const [deg, sign] = formatPosition(lon).split(' '); return h('span', { class: 'nowrap' }, `${deg} `, glyph(sign, { size: 16 }), sign); };
+/** A short name for the place of a chart: the town, or "near Milton-Parc" for exact coordinates. */
+export function placeShort(place) { const m = String(place).match(/^-?\d+\.\d+, -?\d+\.\d+(?:, (?:in|([\d.]+) km from) ([^,]+))?/); return m ? (m[2] ? `${m[1] ? 'near ' : ''}${m[2]}` : m[0]) : String(place).split(',')[0]; }
+export const position = (lon, seconds = true) => { const [deg, sign] = formatPosition(lon, seconds).split(' '); return h('span', { class: 'nowrap' }, `${deg} `, glyph(sign, { size: 16 }), sign); };
 
 /** cols: [label, class?]. On a phone each row becomes a small block with the labels beside the values. */
 export function table(cols, rows, { stack = true, cls = '' } = {}) {
