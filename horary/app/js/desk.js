@@ -2,25 +2,30 @@
 // what they teach. It knows nothing about the page, so it can be tested on its own.
 import { article, judge } from './judge.js';
 import { confidence, steadiness } from './confidence.js';
-import { factSheet } from './facts.js';
 import { bodyParts, whereLost } from './describe.js';
 import { topicById } from './topics.js';
 import { contextFor, guessSubject, guessTopic } from './guess.js';
 import { aboutSelf, aboutThem, answerWords, nameOf } from './voice.js';
-import { actualSign, calibration, reliability, review, similar, trackRecord, weigher } from './learn.js';
+import { actualSign, balance, calibration, judgeWeights, lensRecord, reliability, review, similar, trackRecord, weigher } from './learn.js';
+import { applyReview, awaiting, cleanReview, emptyMemory, forgetChart, happenedWords, recall, reviewPrompt, rulesNow, saidWords, settledOnly, tallyCharts } from './memory.js';
 import { createLibrary, removeBook, saveBook } from './books.js';
 import { fitReading, newId } from './store.js';
 import { daysUntil, deadlineIn, deadlineOf, takesDeadline, withDeadline } from './deadline.js';
 import { isSharp } from './time.js';
-import * as Reader from './reader.js';
+import { createAsker, fitRequest, parseReply, prose, STOPS } from './asking.js';
+import { cleanKind, kindPrompt } from './kinds.js';
+import { factText } from './facts.js';
+import { followPrompt, searchWeb } from './talk.js';
+import { chartTools, quotedPages } from './tools.js';
+import { correct } from './council.js';
+import { createReading, rowsOf } from './reading.js';
+import { SCHOOLS } from './schools.js';
 
-/** Charts that teach: the outcome is known, and the chart was not put aside (a wrong clock time, a trial). */
-const settledOnly = (list, except) => list.filter((r) => r.actual && !r.aside && r.id !== except);
 const plainWords = (t) => String(t).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const slim = (t) => ({ id: t.id, group: t.group, points: Math.round(t.points * 100) / 100, text: t.text, refs: t.refs, schools: t.schools });
 
 export function createDesk({ platform, eph, store, rest = () => new Promise((r) => setTimeout(r, 0)), wait }) {
-  const state = { charts: [], books: [], cases: [], prefs: {}, ready: { charts: false, books: false }, stale: false, trouble: null, runs: new Map() }, listeners = new Set(), library = createLibrary(store), pictures = new Map();
+  const state = { charts: [], books: [], cases: [], prefs: {}, memory: emptyMemory(), ready: { charts: false, books: false }, stale: false, trouble: null, runs: new Map(), lessons: new Map() }, listeners = new Set(), library = createLibrary(store), pictures = new Map();
   const tell = (what, id) => { for (const f of listeners) f(what, id); };
   const find = (id) => state.charts.find((c) => c.id === id);
   const place = (record) => { const i = state.charts.findIndex((c) => c.id === record.id); state.charts = i < 0 ? [record, ...state.charts] : state.charts.map((c, k) => (k === i ? record : c)); };
@@ -35,18 +40,18 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     ];
     store.list('cases').then((rows) => { state.cases = rows.flatMap((r) => r.cases ?? []); tell('cases'); }).catch(() => {});
     store.get('settings', 'prefs').then((p) => { if (p) { state.prefs = { ...p, ...state.prefs }; tell('prefs'); } }).catch(() => {});
+    store.get('settings', 'memory').then((m) => { if (m?.rules) { state.memory = { ...emptyMemory(), ...m }; tell('memory'); } }).catch(() => {});
     return () => stops.forEach((f) => f?.());
   }
 
-  const context = (r) => ({ ...r.ctx, books: lensBooks(), weight: weigher(reliability(settledOnly(state.charts, r.id))) });
   /** The learned weights in force for a chart, so the same judgement can be shown again later. */
   const weights = (result, weight) => Object.fromEntries([...new Set(result.lenses.flatMap((l) => l.testimonies.map((t) => t.id)))].map((id) => [id, Math.round(weight(id) * 1000) / 1000]).filter(([, w]) => w !== 1));
   /** Judges a record's moment again with everything known now. */
   async function assess(record, reading) {
-    const ctx = context(record), result = judge(eph, record.moment, record.topic, ctx), steady = await steadiness(eph, record.moment, record.topic, ctx, result, rest, isSharp(record)), track = trackRecord(settledOnly(state.charts, record.id), record.topic), c = confidence(result, { steady, reading, track });
+    const past = settledOnly(state.charts, record.id), weight = weigher(reliability(past)), ctx = { ...record.ctx, books: lensBooks(), weight }, result = judge(eph, record.moment, record.topic, ctx), steady = await steadiness(eph, record.moment, record.topic, ctx, result, rest, isSharp(record)), track = trackRecord(past, record.topic), c = confidence(result, { steady, reading, track, trust: balance(past) });
     const L = result.lead;
     return { result, fields: {
-      answer: c.answer, confidence: c.value, complete: c.complete, factors: c.factors, score: Math.round(result.score * 100) / 100, ruleAnswer: result.answer, agreement: result.agreement, weights: weights(result, ctx.weight), testimonies: result.testimonies.map(slim), cautions: result.cautions.map(({ id, cost, text, refs }) => ({ id, cost, text, refs })),
+      answer: c.answer, confidence: c.value, complete: c.complete, factors: c.factors, score: Math.round(result.score * 100) / 100, ruleAnswer: result.answer, agreement: result.agreement, weights: weights(result, weight), testimonies: result.testimonies.map(slim), cautions: result.cautions.map(({ id, cost, text, refs }) => ({ id, cost, text, refs })),
       lenses: result.lenses.map((l) => ({ id: l.school.id, score: Math.round(l.score * 100) / 100, counted: l.counted })), timings: result.timings.slice(0, 10).map(({ sky, ...t }) => t), lead: result.timing ? { planet: result.timing.planet, exact: result.timing.exact ?? null, amount: result.timing.amount, lilly: result.timing.lilly, houlding: result.timing.houlding, days: result.timing.days } : null,
       hour: L.chart.hour?.ruler ?? null, rising: L.chart.houses[1].sign,
     } };
@@ -56,8 +61,8 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   async function sort(input, { signal, ms = platform.met?.() === false ? 90000 : 25000 } = {}) {
     const control = new AbortController(), off = () => control.abort(); signal?.addEventListener('abort', off, { once: true }); let timer;
     try {
-      const ask = platform.ask(Reader.kindPrompt(input), { modelTier: 'default', cache: false, signal: control.signal }), late = new Promise((_, no) => { control.signal.addEventListener('abort', () => no(new Error('late')), { once: true }); timer = setTimeout(off, ms); }); ask.catch(() => {});
-      return Reader.cleanKind(Reader.parseReply((await Promise.race([ask, late])).text));
+      const ask = platform.ask(kindPrompt(input), { modelTier: 'default', cache: false, signal: control.signal }), late = new Promise((_, no) => { control.signal.addEventListener('abort', () => no(new Error('late')), { once: true }); timer = setTimeout(off, ms); }); ask.catch(() => {});
+      return cleanKind(parseReply((await Promise.race([ask, late])).text));
     } catch { return null; } finally { clearTimeout(timer); signal?.removeEventListener('abort', off); }
   }
   /**
@@ -76,7 +81,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
   }
 
   /** Casts and judges. `saving` resolves to null once the chart is stored, or to what went wrong.
-   * input: { question, background, topic, ctx, kind, moment:{jd,ms,lat,lon}, sharp, clock, whenText, offset, place, depth, web, replaces?, images:[{blob,name}] } */
+   * input: { question, background, topic, ctx, kind, moment:{jd,ms,lat,lon}, sharp, clock, whenText, offset, place, depth, power, web, replaces?, images:[{blob,name}] } */
   async function cast(input) {
     const id = newId(), { images = [], ...rest_ } = input, record = { id, made: new Date().toISOString(), outcome: null, actual: null, reading: null, images: images.map((x) => ({ name: x.name })), ...rest_ };
     const { fields } = await assess(record, null); Object.assign(record, fields);
@@ -103,97 +108,76 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     if (describe) describe.rows = describe.rows.map((x) => ({ ...x, text: article(aboutSelf(topic, record.ctx) ? x.text : aboutThem(x.text, nameOf(topic, record.ctx))) }));
     return { record, result, chart, describe };
   }
-  const facts = (record, result) => factSheet(result, { question: record.question, background: record.background, whenText: record.whenText, placeText: record.place, lat: record.moment.lat, lon: record.moment.lon, zone: record.clock, sharp: isSharp(record), deadline: deadlineOf(record), eph });
+  /** The numbered facts of a saved chart, with everything needed to hold a statement against it. */
+  function factsOf(id) { const { record, result, describe } = open(id), rows = rowsOf(record, result, eph, describe); return { result, rows, text: factText(rows), chart: { c: result.lead.chart, rows, others: result.lenses.map((l) => l.chart) } }; }
 
-  const wordsOf = (r) => answerWords(topicById(r.topic), r.ctx), happenedWords = (r) => (r.actual === 'partly' ? 'partly, or mixed' : wordsOf(r)[r.actual]), saidWords = (r) => (r.answer === 'unclear' ? 'no clear answer' : wordsOf(r)[r.answer]);
   /** Earlier charts and worked examples that resemble this one. */
   function alike(record) {
     const own = similar(settledOnly(state.charts, record.id), record.topic, record.testimonies ?? [], 4), cases = similar(state.cases, record.topic, record.testimonies ?? [], 4).filter((x) => x.overlap > 0.12);
     return { own: own.map((x) => x.record), cases: cases.map((x) => x.record) };
   }
-  const caseLine = (c) => `- ${c.cite}: \u201C${c.title}\u201D. In the book it came out: ${c.ended}.`;
-  function lessons(record) { const group = topicById(record.topic).group; return settledOnly(state.charts, record.id).filter((r) => r.lesson && topicById(r.topic)?.group === group).slice(0, 5); }
+  /** Everything earlier charts have to say to a new one: working rules, similar charts, every other outcome, and who was right how often. */
+  function memoryFor(record, fields = record) { const past = settledOnly(state.charts, record.id); return { ...recall({ charts: state.charts, memory: state.memory, cases: state.cases, record, testimonies: fields.testimonies ?? [], table: reliability(past), voices: balance(past) }), judges: judgeWeights(past) }; }
 
   async function picturesFor(record) {
     if (pictures.has(record.id)) return pictures.get(record.id); const out = [];
     for (const x of record.images ?? []) if (x.asset) { const blob = await platform.picture(x.asset); if (blob) out.push(blob); }
     return out;
   }
+  const loadShelf = (progress) => library.load(state.books, progress);
+  const { read, reading, pagesOf, drop } = createReading({ platform, store, eph, state, tell, find, open, assess, loadShelf, memoryFor, picturesFor, keep, wait });
 
-  // A reading in progress has a document of its own, so an earlier finished one stays until the new one is done.
-  const draftOf = (id) => `${id}~draft`;
-  /** Reads the books for a chart and gives the final judgement. Picks up where an earlier try stopped. */
-  async function read(id, { mode = 'full', web = false, partial = false } = {}) {
-    const record = find(id); if (!record || state.runs.get(id)?.busy) return;
-    const control = new AbortController(), run = { busy: true, stage: 'opening', parts: [], mode, web, stop: () => control.abort(), error: null, started: Date.now() }; let over; run.over = new Promise((ok) => { over = ok; }); state.runs.set(id, run); const step = (stage) => { run.stage = stage; tell('run', id); }; step('opening');
-    try {
-      if (!state.books.length) throw Object.assign(new Error('No books are stored yet. Add them on the Books page first.'), { code: 'no_books' });
-      const shelf = await library.load(state.books, (n, total) => { run.loading = [n, total]; tell('run', id); });
-      const { result, fields } = await assess(record, null), topic = result.topic, sheet = facts(record, result), S = result.significators;
-      const jobs = Reader.planReading(shelf, mode, { refs: topic.refs, query: `${record.question} ${topic.label} ${topic.thing} ${S.querent} ${S.quesited}` }), key = `${mode}:${state.books.map((b) => `${b.id}.${b.parts}`).join()}`;
-      const saved = await store.get('readings', draftOf(id)), done = saved?.key === key ? { ...saved.results } : {};
-      const status = new Map(jobs.map((j) => [j.id, { id: j.id, title: Reader.jobTitle(j), pages: Reader.jobPages(j), state: done[j.id] ? 'done' : 'waiting', found: done[j.id]?.notes.length ?? 0 }])); run.parts = [...status.values()]; step('reading');
-      let results = done;
-      if (!partial) results = await Reader.readLibrary({ ask: platform.ask, jobs, facts: sheet, topic, done, signal: control.signal, wait,
-        onState: (job, now) => { const x = status.get(job.id); if (x.state === now) return; x.state = now; tell('run', id); },
-        onPart: async (job, r, all) => { status.get(job.id).found = r.notes.length; tell('run', id); await store.set('readings', draftOf(id), fitReading({ key, mode, at: new Date().toISOString(), results: all })).catch((e) => { state.trouble = e; tell('trouble'); }); } });
-      const limits = await platform.limits(), notes = Reader.collectNotes(results, jobs), like = alike({ ...record, testimonies: fields.testimonies }), images = limits.images ? (await picturesFor(record)).slice(0, limits.images) : [], describe = open(id).describe;
-      const found = web && limits.webSearch ? await lookUp(run, step, { question: record.question, when: record.whenText, signal: control.signal }) : null; step('weighing');
-      const past = [...like.own.map((r) => `- \u201C${r.question}\u201D (${r.whenText}). Judged: ${saidWords(r)}, ${r.confidence} of 100. What happened: ${happenedWords(r)}.${r.story ? ` ${r.story}` : ''}${r.lesson ? ` Lesson: ${r.lesson}` : ''}`), ...lessons(record).filter((r) => !like.own.includes(r)).map((r) => `- Lesson from \u201C${r.question}\u201D: ${r.lesson}`)];
-      const track = trackRecord(settledOnly(state.charts, id), record.topic), request = Reader.fitRequest((some) => Reader.verdictPrompt({ facts: sheet, topic, notes: some, past, examples: like.cases.map(caseLine), record: track.all.total ? `${track.all.right} of ${track.all.total} judged charts came out as said; ${track.same.right} of ${track.same.total} for this kind of question.` : 'No outcomes recorded yet.', images: images.length, web: found, extra: describe ? `${describe.title}: ${describe.rows.map((x) => `${x.label}: ${x.text}`).join(' ')}` : '' }), notes, limits.bytes - 6000);
-      const verdict = await Reader.giveVerdict({ ask: platform.ask, prompt: request.text, notes, images, signal: control.signal, wait, onText: (x) => { run.written = x?.text?.length ?? 0; tell('run', id); } });
-      if (found) { verdict.web = found.text; verdict.sources = found.sources; }
-      const final = await assess(record, verdict), parts = Object.values(results), now = new Date().toISOString();
-      const log = { mode, at: now, seconds: Math.round((Date.now() - run.started) / 1000), of: jobs.length, left: request.left, parts: jobs.filter((j) => results[j.id]).map((j) => { const r = results[j.id]; return { title: r.title, pages: r.pages, characters: r.characters, notes: r.notes.length, dropped: r.dropped, seen: r.seen, checks: r.checks, truncated: r.truncated }; }) };
-      await store.change('readings', id, (old) => fitReading({ key, mode, at: now, verdict, notes, log, talk: old?.talk })); await store.remove('readings', draftOf(id)).catch(() => {});
-      await keep({ ...find(id), ...final.fields, reading: { at: now, mode, headline: verdict.headline, answer: verdict.answer, confidence: verdict.confidence, pages: parts.reduce((s, r) => s + r.pages, 0), parts: parts.length, of: jobs.length, notes: notes.length, images: images.length } });
-      run.busy = false; state.runs.delete(id); tell('chart', id); return verdict;
-    } catch (e) { run.busy = false; run.error = e; run.stage = 'stopped'; tell('run', id); } finally { over(); }
-  }
   /** Judges the same moment again as another kind of question or about somebody else. A reading made for the old kind no longer fits and goes; one that was running starts afresh. */
   async function rejudge(id, { topic, ctx, limit }) {
-    const run = state.runs.get(id), again = run?.busy ? { mode: run.mode, web: run.web } : null; if (run?.busy) { run.stop(); await run.over; } state.runs.delete(id);
+    const run = state.runs.get(id), again = run?.busy ? { mode: run.mode, web: run.web, power: run.power } : null; if (run?.busy) { run.stop(); await run.over; } state.runs.delete(id);
     const old = find(id), was = deadlineOf(old), last = takesDeadline(topicById(topic)) ? limit ?? was : null, record = { ...old, topic, ctx: withDeadline(ctx, last || null, last === was ? old.ctx.limitBy ?? 'you' : 'you', old.moment.jd, old.offset ?? 0), kind: { by: 'you' }, reading: null }, { fields } = await assess(record, null);
-    const saved = await store.get('readings', id); if (saved?.talk?.length) await store.set('readings', id, { talk: saved.talk }); else if (saved) await store.remove('readings', id); await store.remove('readings', draftOf(id)).catch(() => {});
-    await keep({ ...record, ...fields }); if (again) read(id, again); return find(id);
+    await drop(id); await keep({ ...record, ...fields }); if (again) read(id, again); return find(id);
   }
-  /** Facts from the web, in a request of their own. A failed search never costs the reading. */
-  async function lookUp(run, step, input) { step('searching'); try { return await Reader.searchWeb({ ask: platform.ask, ...input }); } catch (e) { if (Reader.STOPS.has(e?.code)) throw e; return { text: 'The web search did not work, so nothing was looked up.', sources: [] }; } }
-  /** One more request about a chart: a question, pictures, or both. The answer is kept with the reading. */
+
+  /** One more request about a chart: a question, pictures, or both. Claude may open the books, the sky and earlier charts while it answers. The answer is held against the chart and kept with the reading. */
   async function follow(id, { text, images = [], web = false, onText, onStep, signal }) {
-    const record = find(id), { result } = open(id), saved = await store.get('readings', id), limits = await platform.limits(), notes = saved?.notes ?? [], talk = saved?.talk ?? [];
+    const record = find(id), facts = factsOf(id), saved = await reading(id), limits = await platform.limits(), notes = saved?.notes ?? [], talk = saved?.talk ?? [], heard = [], asker = createAsker(platform.ask, { power: state.prefs.power ?? 'best', model: state.prefs.model ?? '', signal, wait });
     if (images.length > limits.images) throw new Error(limits.images ? `Claude takes up to ${limits.images} pictures at a time here.` : 'Claude cannot look at pictures in this view.');
-    const found = web && limits.webSearch ? await lookUp(null, (x) => onStep?.(x), { question: record.question, more: text, when: record.whenText, signal }) : null; onStep?.('thinking');
-    const sheet = facts(record, result), request = Reader.fitRequest((some) => Reader.followPrompt({ facts: sheet, verdict: saved?.verdict, notes: some, talk: talk.slice(-4), text, images: images.length, web: found }), notes, limits.bytes - 6000);
-    const r = await platform.ask(request.text, { modelTier: 'complex', cache: false, signal, onText, ...(images.length ? { images: images.map((x) => x.blob) } : {}) });
+    let found = null; if (web && limits.webSearch) { onStep?.('searching'); try { found = await searchWeb({ asker, question: record.question, more: text, when: record.whenText }); } catch (e) { if (STOPS.has(e?.code)) throw e; found = { text: 'The web search did not work, so nothing was looked up.', sources: [] }; } }
+    onStep?.('thinking'); const shelf = state.books.length ? await loadShelf() : [], tools = limits.tools ? chartTools({ shelf, eph, record, charts: state.charts, heard }).slice(0, limits.tools) : [];
+    const request = fitRequest((some) => followPrompt({ facts: facts.text, verdict: saved?.verdict, notes: some, talk: talk.slice(-4), text, images: images.length, web: found, tools: tools.length > 0 }), notes, limits.bytes - 6000), r = await asker.text(request.text, { work: 'judge', onText, images: images.map((x) => x.blob), ...(tools.length ? { tools } : {}) });
+    const answer = { text: prose(r.text, 12000) }; onStep?.('checking'); const checked = await correct(asker, [{ where: 'answer', get: () => answer.text, set: (t) => { answer.text = t; } }], facts.text, facts.chart).catch((e) => { if (e?.code === 'cancelled') throw e; return { found: 0, fixed: 0, left: [] }; });
     const kept = []; for (const x of images) { try { const up = await platform.upload(x.blob); kept.push({ name: x.name, ...(up ? { asset: up.id } : {}) }); } catch { kept.push({ name: x.name }); } }
-    const entry = { at: new Date().toISOString(), q: text, a: String(r.text ?? '').trim().slice(0, 9000), images: kept, sources: found?.sources ?? [], ...(r.truncated ? { cut: true } : {}) };
+    const quotes = quotedPages(shelf, answer.text).slice(0, 12), entry = { at: new Date().toISOString(), q: text, a: answer.text, images: kept, sources: found?.sources ?? [], ...(quotes.length ? { quotes } : {}), ...(heard.length ? { heard: heard.slice(0, 30) } : {}), ...(checked.left.length ? { flags: checked.left } : {}), ...(r.truncated ? { cut: true } : {}) };
     await store.change('readings', id, (now) => fitReading({ ...now, talk: [...(now?.talk ?? []), entry].slice(-40) })); return entry;
   }
   const stop = (id) => state.runs.get(id)?.stop();
-  /** The finished reading, or the parts of one that was interrupted. */
-  async function reading(id) { const done = await store.get('readings', id); if (done?.verdict) return done; const draft = await store.get('readings', draftOf(id)); return draft ? { ...draft, talk: done?.talk } : done; }
 
-  /** Records what really happened, then asks Claude for the lesson. actual: 'yes' | 'no' | 'partly'. */
+  const saveMemory = async (edit) => { try { await store.change('settings', 'memory', (old) => edit({ ...emptyMemory(), ...(old ?? state.memory) })); state.memory = { ...emptyMemory(), ...(await store.get('settings', 'memory')) }; } catch (e) { state.trouble = e; tell('trouble'); } tell('memory'); };
+  /** Records what really happened, then has Claude work out what it teaches. actual: 'yes' | 'no' | 'partly'. Resolves to the error when the lesson could not be written; the outcome is kept in any case. */
   async function settle(id, { actual, happened = '', story = '' }) {
     const record = find(id), outcome = actual === 'partly' ? 'partly' : record.answer === 'unclear' ? 'open' : actual === record.answer ? 'right' : 'wrong';
-    await keep({ ...record, actual, outcome, happened, story, lesson: '', settledAt: new Date().toISOString() });
-    if (!platform.hosted) return;
-    try {
-      const r = find(id), { text } = await platform.ask(Reader.lessonPrompt({ question: r.question, topic: topicById(r.topic), said: saidWords(r), words: wordsOf(r), confidence: r.confidence, happened: `${happenedWords(r)}${happened ? `, on ${happened}` : ''}`, story, testimonies: r.testimonies, headline: r.reading?.headline }), { modelTier: 'default', cache: false });
-      if (text?.trim() && find(id)?.actual) await keep({ ...find(id), lesson: text.trim().slice(0, 1500) });
-    } catch (e) { tell('lesson', id); return e; }
+    await keep({ ...record, actual, outcome, happened, story, lesson: '', review: null, settledAt: new Date().toISOString() }); if (state.memory.rules.length) await saveMemory((m) => forgetChart(m, id));
+    return learnFrom(id);
   }
-  const unsettle = (id) => keep({ ...find(id), actual: null, outcome: null, happened: '', story: '', lesson: '', settledAt: null });
-  async function remove(id) { const r = find(id), talked = ((await store.get('readings', id).catch(() => null))?.talk ?? []).flatMap((t) => t.images ?? []); stop(id); state.charts = state.charts.filter((c) => c.id !== id); state.runs.delete(id); tell('charts'); await store.remove('charts', id); await store.remove('readings', id); await store.remove('readings', draftOf(id)); for (const x of [...(r?.images ?? []), ...talked]) if (x.asset) await platform.forget(x.asset).catch(() => {}); }
+  /** Works out the lesson of an outcome that is already recorded, and writes it into the memory. */
+  async function learnFrom(id) {
+    if (!platform.hosted) return undefined; const control = new AbortController(); state.lessons.get(id)?.abort(); state.lessons.set(id, control); tell('chart', id);
+    try {
+      const r = find(id), facts = factsOf(id), saved = await reading(id), rules = rulesNow(state.memory, state.charts, topicById(r.topic).group), group = topicById(r.topic).group, lessons = settledOnly(state.charts, id).filter((x) => x.lesson && topicById(x.topic)?.group === group).slice(0, 6).map((x) => `${x.outcome}: ${x.lesson}`);
+      const asker = createAsker(platform.ask, { power: state.prefs.power ?? 'best', model: state.prefs.model ?? '', signal: control.signal, wait }), { value } = await asker.json(reviewPrompt({ facts: facts.text, record: r, verdict: saved?.verdict, rules, lessons }), { good: (v) => typeof v.lesson === 'string' && v.lesson.length > 20 }), taught = cleanReview(value, facts.rows, rules);
+      if (!find(id)?.actual || control.signal.aborted) return undefined; const { rules: drawn, lesson, ...rest_ } = taught; await keep({ ...find(id), lesson, review: { at: new Date().toISOString(), ...rest_, rules: drawn } }); await saveMemory((m) => applyReview(m, taught, find(id))); return undefined;
+    } catch (e) { return e?.code === 'cancelled' ? undefined : e; } finally { if (state.lessons.get(id) === control) state.lessons.delete(id); tell('chart', id); }
+  }
+  async function unsettle(id) { state.lessons.get(id)?.abort(); await keep({ ...find(id), actual: null, outcome: null, happened: '', story: '', lesson: '', review: null, settledAt: null }); if (state.memory.rules.length) await saveMemory((m) => forgetChart(m, id)); }
+  async function remove(id) {
+    const r = find(id); stop(id); await state.runs.get(id)?.over; state.lessons.get(id)?.abort(); state.charts = state.charts.filter((c) => c.id !== id); state.runs.delete(id); tell('charts'); await store.remove('charts', id); const gone = await drop(id, { talk: false }); if (state.memory.rules.length) await saveMemory((m) => forgetChart(m, id));
+    for (const x of [...(r?.images ?? []), ...(gone?.talk ?? []).flatMap((t) => t.images ?? [])]) if (x.asset) await platform.forget(x.asset).catch(() => {});
+  }
   async function prefer(more) { state.prefs = { ...state.prefs, ...more }; await store.set('settings', 'prefs', state.prefs).catch(() => {}); }
 
   /** What the outcomes have taught so far. */
   function learned() {
     const settled = settledOnly(state.charts), table = [...reliability(settled).values()], text = new Map(); for (const r of settled) for (const t of r.testimonies ?? []) if (!text.has(t.id)) text.set(t.id, t.text);
-    return { settled: settled.length, track: trackRecord(settled, 'general').all, bands: calibration(settled), rows: table.map((x) => ({ ...x, text: text.get(x.id) })).sort((a, b) => b.total - a.total || Math.abs(b.weight - 1) - Math.abs(a.weight - 1)), lessons: settled.filter((r) => r.lesson) };
+    return { settled: settled.length, tally: tallyCharts(state.charts), track: trackRecord(settled, 'general').all, bands: calibration(settled), rows: table.map((x) => ({ ...x, text: text.get(x.id) })).sort((a, b) => Math.abs(b.weight - 1) - Math.abs(a.weight - 1) || b.total - a.total), charts: settled, rules: rulesNow(state.memory, state.charts), trust: balance(settled), judges: judgeWeights(settled), lenses: lensRecord(settled, SCHOOLS.map((s) => s.id)), awaiting: awaiting(state.charts) };
   }
 
-  return { state, start, sort, decide, cast, aside, countAgain, askedBefore, rejudge, open, read, follow, stop, reading, settle, unsettle, remove, prefer, alike, learned, review, actualSign, facts, find, happenedWords, on: (f) => { listeners.add(f); return () => listeners.delete(f); },
-    addBook: (book, progress) => saveBook(store, book, progress), removeBook: (book) => removeBook(store, book), loadLibrary: (progress) => library.load(state.books, progress) };
+  return { state, start, sort, decide, cast, aside, countAgain, askedBefore, rejudge, open, read, follow, stop, reading, pagesOf, settle, learnFrom, unsettle, remove, prefer, alike, learned, memoryFor, review, actualSign, factsOf, find, saidWords, happenedWords, on: (f) => { listeners.add(f); return () => listeners.delete(f); },
+    addBook: (book, progress) => saveBook(store, book, progress), removeBook: (book) => removeBook(store, book), loadLibrary: loadShelf };
 }
+export { answerWords };

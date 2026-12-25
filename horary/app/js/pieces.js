@@ -22,6 +22,13 @@ export function table(cols, rows, { stack = true, cls = '' } = {}) {
     h('tbody', null, rows.map((row) => h('tr', null, row.map((v, i) => h('td', { class: cols[i][1], 'data-l': cols[i][0] }, v)))))));
 }
 
+/** A part that is folded away and only made when it is first opened. `make` may take its time. */
+export function fold(label, make, { cls = 'part-of', open = false } = {}) {
+  const node = h('details', { class: cls }, h('summary', null, label)); let made = false;
+  const fill = async () => { if (made || !node.open) return; made = true; let kids; try { kids = await make(); } catch (e) { made = false; kids = h('p', { class: 'hint' }, e?.message ?? 'This could not be opened.'); } for (const k of [kids].flat(Infinity)) if (k !== null && k !== undefined && k !== false) node.append(k); };
+  node.addEventListener('toggle', fill); if (open) { node.open = true; fill(); } return node;
+}
+
 /** What the two sides of a record are called: yes and no, or the two answers in words where a bare yes or no would mislead. */
 export const sidesOf = (record) => sideWords(topicById(record.topic), record.ctx);
 const PLAIN_SIDES = { yes: 'yes', no: 'no', worded: false };

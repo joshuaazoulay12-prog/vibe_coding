@@ -34,15 +34,26 @@ const CELLS = [null,
 /** The width free inside a triangle at height y: [left, right], or null outside it. */
 function free(cell, y) { const xs = []; for (let i = 0; i < 3; i++) { const [a, b] = [cell[i], cell[(i + 1) % 3]]; if ((a[1] <= y && b[1] >= y) || (b[1] <= y && a[1] >= y)) { if (a[1] === b[1]) { xs.push(a[0], b[0]); } else xs.push(a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])); } } return xs.length ? [Math.min(...xs), Math.max(...xs)] : null; }
 
-/** Best rows for n lines of text w wide and l high inside a cell (all in pixels). */
-function rowsIn(cell, size, n, w, l) {
-  const ys = cell.map((p) => p[1] * size), top = Math.min(...ys), bottom = Math.max(...ys); let best = null;
-  for (let y0 = top + l * 0.7; y0 + (n - 1) * l <= bottom - l * 0.7; y0 += 3) {
-    const rows = []; let room = Infinity;
-    for (let i = 0; i < n; i++) { const y = y0 + i * l, a = free(cell, (y - l * 0.42) / size), b = free(cell, (y + l * 0.42) / size); if (!a || !b) { room = -1; break; } const left = Math.max(a[0], b[0]) * size, right = Math.min(a[1], b[1]) * size; room = Math.min(room, right - left); rows.push([(left + right) / 2, y]); }
-    if (room > (best?.room ?? 0)) best = { rows, room };
+/** The free lines in a cell, l high, the first at y0: [middle, height, width] of each, or null when one falls outside. */
+function linesIn(cell, size, n, l, y0) {
+  const out = []; for (let i = 0; i < n; i++) { const y = y0 + i * l, a = free(cell, (y - l * 0.42) / size), b = free(cell, (y + l * 0.42) / size); if (!a || !b) return null; const left = Math.max(a[0], b[0]) * size, right = Math.min(a[1], b[1]) * size; out.push([(left + right) / 2, y, right - left]); }
+  return out;
+}
+/** How many marks go on each line when a line holds as many as its width allows. Null when they do not all fit. */
+function shareOut(lines, count, unit) {
+  const caps = lines.map((r) => Math.max(0, Math.floor(r[2] / unit))); let left = count;
+  const out = caps.map((cap, i) => { const later = caps.slice(i + 1).reduce((s, x) => s + x, 0), take = Math.min(cap, Math.max(Math.ceil(left / (caps.length - i)), left - later)); left -= take; return take; });
+  return left > 0 ? null : out;
+}
+/** Places a house's cusp (head wide) and its marks (unit wide each) in its triangle, one to a line where that fits, else several, with the most room to spare (all in pixels). */
+function placeIn(cell, size, count, head, unit, l) {
+  const ys = cell.map((p) => p[1] * size), top = Math.min(...ys), bottom = Math.max(...ys);
+  for (let k = count; k >= Math.min(1, count); k--) {
+    let best = null;
+    for (let y0 = top + l * 0.55; y0 + k * l <= bottom - l * 0.55; y0 += 2) { const lines = linesIn(cell, size, k + 1, l, y0), shares = lines && shareOut(lines.slice(1), count, unit); if (!shares) continue; const room = Math.min(lines[0][2] - head, ...shares.map((n, i) => lines[i + 1][2] - n * unit)); if (room >= 0 && room > (best?.room ?? -1)) best = { lines, shares, room }; }
+    if (best) { const spots = []; best.shares.forEach((n, i) => { for (let j = 0; j < n; j++) spots.push([best.lines[i + 1][0] + (j - (n - 1) / 2) * unit, best.lines[i + 1][1]]); }); return { head: best.lines[0], spots }; }
   }
-  return best && best.room >= w ? best.rows : null;
+  return null;
 }
 function squareFigure(chart, size, { title, note, lots, pick, roles }) {
   const svg = s('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: 'figure square' }), list = bodies(chart, lots), small = size < 420, line = (a, b) => s('line', { x1: a[0] * size, y1: a[1] * size, x2: b[0] * size, y2: b[1] * size });
@@ -51,17 +62,17 @@ function squareFigure(chart, size, { title, note, lots, pick, roles }) {
   for (let n = 1; n <= 12; n++) {
     const cell = CELLS[n], here = list.filter((b) => b.house === n).sort((a, b) => gap(a.lon, chart.cusps[n]) - gap(b.lon, chart.cusps[n]));
     const [d, m] = degMin(chart.cusps[n]), sign = SIGNS[Math.floor(norm(chart.cusps[n]) / 30)], angular = n % 3 === 1;
-    // Try the full text first, then without minutes, then glyphs only, until it fits its triangle.
-    for (const mode of [0, 1, 2]) {
-      const f = small ? 13 : size < 560 ? 15 : 18, l = f * (mode ? 1.28 : 1.36), g = f * 1.15, w = [f * 4.3, f * 2.9, f * 2.9][mode], perRow = mode === 2 ? 2 : 1, n2 = 1 + Math.ceil(here.length / perRow), rows = rowsIn(cell, size, n2, w, l);
-      if (!rows && mode < 2) continue;
-      const at = rows ?? Array.from({ length: n2 }, (_, i) => [cell.reduce((a, p) => a + p[0], 0) * size / 3, cell.reduce((a, p) => a + p[1], 0) * size / 3 + (i - (n2 - 1) / 2) * l]);
-      const full = mode === 0; let [x, y] = at[0];
-      svg.append(s('g', { class: `cusp${angular ? ' angle' : ''}` }, s('title', null, `House ${n} begins at ${formatPosition(chart.cusps[n])}: ${HOUSE_MEANING[n]}`), s('text', { x: x - g * 0.55, y: y + f * 0.35, 'text-anchor': 'middle', 'font-size': f }, full ? `${d}\u00B0${m}\u2032` : `${d}\u00B0`), glyphAt(sign, x + (full ? f * 1.5 : f * 0.95), y, g)));
-      here.forEach((b, i) => {
-        const [px, py] = at[1 + Math.floor(i / perRow)], [bd, bm] = degMin(b.lon), cls = `body ${b.kind}${roles?.[b.id] ? ' main' : ''}`;
-        const node = mode === 2 ? s('g', { class: cls }, mark(b, px + (here.length > 1 ? (i % 2 ? 1 : -1) * f * 0.8 : 0), py, g)) : s('g', { class: cls }, s('rect', { x: px - w / 2, y: py - l / 2, width: w, height: l, class: 'hit' }), mark(b, px - w / 2 + g * 0.55, py, g), s('text', { x: px - w / 2 + g * 1.25, y: py + f * 0.35, 'font-size': f }, `${bd}\u00B0${full ? `${bm}\u2032` : ''}`), b.retro ? glyphAt('retrograde', px + w / 2 - f * 0.05, py, f * 0.7) : null);
-        node.prepend(s('title', null, `${nameOf(b)} ${formatPosition(b.lon)}${b.retro ? ', retrograde' : ''}`)); svg.append(pickable(node, b, chart, pick));
+    // Try the full text first, then without minutes, then glyphs only, then smaller glyphs, until it fits its triangle.
+    const f = small ? 13 : size < 560 ? 15 : 18, turned = here.some((b) => b.retro);
+    for (const mode of [0, 1, 2, 3]) {
+      const full = mode === 0, g = f * (mode === 3 ? 0.95 : 1.15), l = [f * 1.36, f * 1.28, f * 1.28, f * 1.08][mode], unit = full ? f * (turned ? 4.6 : 4.05) : mode === 1 ? f * (turned ? 3.4 : 2.95) : g * 1.25, head = f * (full ? 4 : 2.85), at = placeIn(cell, size, here.length, head, unit, l);
+      if (!at && mode < 3) continue;
+      const [x, y] = at?.head ?? [cell.reduce((a, p) => a + p[0], 0) * size / 3, cell.reduce((a, p) => a + p[1], 0) * size / 3], cg = f * 1.15;
+      svg.append(s('g', { class: `cusp${angular ? ' angle' : ''}` }, s('title', null, `House ${n} begins at ${formatPosition(chart.cusps[n])}: ${HOUSE_MEANING[n]}`), s('text', { x: x - f * (full ? 0.75 : 0.77), y: y + f * 0.35, 'text-anchor': 'middle', 'font-size': f }, full ? `${d}\u00B0${m}\u2032` : `${d}\u00B0`), glyphAt(sign, x + f * (full ? 1.38 : 0.81), y, cg)));
+      (at?.spots ?? []).forEach(([px, py], i) => {
+        const b = here[i], [bd, bm] = degMin(b.lon), left = px - unit / 2, words = `${bd}\u00B0${full ? `${bm}\u2032` : ''}`, wide = (String(bd).length * 0.475 + 0.3 + (full ? 1.15 : 0)) * f;
+        const node = s('g', { class: `body ${b.kind}${roles?.[b.id] ? ' main' : ''}` }, s('title', null, `${nameOf(b)} ${formatPosition(b.lon)}${b.retro ? ', retrograde' : ''}`), s('rect', { x: left, y: py - l / 2, width: unit, height: l, class: 'hit' }), mark(b, mode > 1 ? px : left + g * 0.55, py, g), mode > 1 ? null : s('text', { x: left + g * 1.25, y: py + f * 0.35, 'font-size': f }, words), mode < 2 && b.retro ? glyphAt('retrograde', left + g * 1.25 + wide + f * 0.27, py, f * 0.7) : null);
+        svg.append(pickable(node, b, chart, pick));
       });
       break;
     }

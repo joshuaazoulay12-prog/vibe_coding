@@ -16,8 +16,8 @@ export function createPlatform(w = globalThis) {
       const sample = await use('sample'); if (!sample) throw fault('no_claude', 'Claude cannot be reached from this page.');
       try { const r = await sample(input, options); met = true; return r; } catch (e) { throw fault(options.signal?.aborted ? 'cancelled' : e?.code ?? 'upstream_error', e?.message ?? 'Claude did not answer.', { reason: e?.reason ?? null }); }
     },
-    /** { claude, images: how many pictures one request may carry, webSearch, bytes: the longest request } */
-    limits() { return (limits ??= use('sample').then(async (s) => { if (!s) return { claude: false, images: 0, webSearch: false, bytes: 262144 }; let l = null; try { l = await s.limits(); } catch { /* text still works */ } return { claude: true, images: l?.images ? Math.max(1, l.images.maxCount ?? 1) : 0, webSearch: !!l?.webSearch, bytes: l?.maxPromptBytes ?? 262144 }; })); },
+    /** { claude, images: how many pictures one request may carry, webSearch, tools: how many tools a request may offer Claude, bytes: the longest request } */
+    limits() { return (limits ??= use('sample').then(async (s) => { if (!s) return { claude: false, images: 0, webSearch: false, tools: 0, bytes: 262144 }; let l = null; try { l = await s.limits(); } catch { /* text still works */ } return { claude: true, images: l?.images ? Math.max(1, l.images.maxCount ?? 1) : 0, webSearch: !!l?.webSearch, tools: l?.tools ? Math.max(1, l.tools.maxCount ?? 1) : 0, bytes: l?.maxPromptBytes ?? 262144 }; })); },
     async upload(blob) { const assets = await use('assets'); if (!assets) return null; const r = await assets.upload(blob); return { id: r.id, url: `/_blob/${r.id}` }; },
     async forget(id) { const assets = await use('assets'); if (assets) await assets.delete(id); },
     /** A saved picture, read back so Claude can look at it again. Null when it is gone. */
@@ -37,8 +37,8 @@ const KEPT = 'What was already read is kept, so you can continue later.';
 const SAID = {
   // Claude
   cancelled: 'Stopped. What was already read is kept.', not_granted: 'You declined to let this page use Claude. Reload the page to be asked again.', rate_limited: `Claude takes no more requests from this page for now. ${KEPT}`,
-  session_expired: 'You are signed out. Sign in to Claude again, then reload the page.', sampling_disabled: 'Claude is not available to this page on your account.', refused: 'Claude declined this request.', empty_completion: 'Claude gave no answer. Try again.', bad_reply: 'Claude\u2019s answer could not be read. Try again.',
-  prompt_too_large: 'This is more text than Claude takes in one request.', image_rejected: 'One of the pictures could not be used. Take it out or try another copy.', images_unavailable: 'Claude cannot look at pictures in this view.', upstream_error: 'Claude could not be reached. Try again in a moment.', no_claude: 'Claude cannot be reached from this page. Open it on claude.ai while signed in.',
+  session_expired: 'You are signed out. Sign in to Claude again, then reload the page.', sampling_disabled: 'Claude is not available to this page on your account.', refused: 'Claude declined this request.', empty_completion: 'Claude gave no answer. Try again.', bad_reply: 'Claude\u2019s answer could not be read. Try again.', invalid_json: 'Claude\u2019s answer could not be read. Try again.', queue_overflow: `Too many requests were waiting at once. ${KEPT}`,
+  prompt_too_large: 'This is more text than Claude takes in one request.', image_rejected: 'One of the pictures could not be used. Take it out or try another copy.', images_unavailable: 'Claude cannot look at pictures in this view.', tools_unavailable: 'Claude cannot look things up in your books in this view. Ask again without that.', invalid_request: 'This request could not be sent. Try again, or ask for less at once.', upstream_error: 'Claude could not be reached. Try again in a moment.', no_claude: 'Claude cannot be reached from this page. Open it on claude.ai while signed in.',
   not_declared: 'This page cannot use Claude in this view.', capability_disabled: 'This page cannot use Claude in this view.', capability_removed: 'This page cannot use Claude in this view. Update the Claude app, or open the page in a browser.',
   no_books: 'No books are on the shelf yet. Add them on the Books page first.',
   // saved data
@@ -49,6 +49,6 @@ const SAID = {
 /** Plain words for a failure, so the person knows what to do next. */
 export function explain(e) {
   const code = typeof e?.code === 'string' ? e.code : ''; if (code === 'rate_limited' && e.reason === 'usage_limit') return `You have reached your Claude usage limit for now. ${KEPT}`;
-  if (SAID[code]) return SAID[code]; if (code.startsWith('store_')) return SAID.store_unavailable; if (code.startsWith('save_')) return SAID.save_unavailable;
+  if (code === 'pages_missing') return `${e.count === 1 ? 'One page' : `${e.count} pages`} could not be read, also when asked for again. ${KEPT}`; if (SAID[code]) return SAID[code]; if (code.startsWith('store_')) return SAID.store_unavailable; if (code.startsWith('save_')) return SAID.save_unavailable;
   return code ? SAID.upstream_error : e?.message ? String(e.message) : 'Something went wrong. Try again.';
 }

@@ -11,7 +11,7 @@ import { edges, edgeWords, spell } from '../app/js/edges.js';
 import { factSheet } from '../app/js/facts.js';
 import { asksWhen, contextFor, guessTopic } from '../app/js/guess.js';
 import { judge } from '../app/js/judge.js';
-import { cleanKind, kindPrompt } from '../app/js/reader.js';
+import { cleanKind, kindPrompt } from '../app/js/kinds.js';
 import { norm180 } from '../app/js/sky.js';
 import { openMemoryStore } from '../app/js/store.js';
 import { formatWhen, instantToJd, isSharp, partOfDay, toJulianDay, wallClock, whenAsked } from '../app/js/time.js';

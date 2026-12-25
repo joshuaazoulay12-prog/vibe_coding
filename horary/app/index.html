@@ -15,7 +15,7 @@
 <header class="band">
   <div class="wrap mast">
     <a class="name" href="#ask">Horary</a>
-    <nav aria-label="Main"><a href="#ask">Ask</a><a href="#charts">Charts</a><a href="#books">Books</a><a href="#method">Method</a></nav>
+    <nav aria-label="Main"><a href="#ask">Ask</a><a href="#charts">Charts</a><a href="#memory">Memory</a><a href="#books">Books</a><a href="#method">Method</a></nav>
   </div>
   <div class="loading" id="loading" role="progressbar" aria-label="Loading the ephemeris" aria-valuemin="0" aria-valuemax="100"><i></i></div>
 </header>
@@ -75,10 +75,11 @@
         <label class="tick"><input type="radio" name="depth" id="depth-rules" value="rules"><span>Rules only<small>Instant. You can start the reading later from the chart.</small></span></label>
       </fieldset>
       <fieldset class="field"><legend>Which Claude reads and judges</legend>
-        <label class="tick"><input type="radio" name="power" id="power-best" value="best" checked><span>The strongest one<small>It uses your Claude plan several times faster than the standard one.</small></span></label>
-        <label class="tick"><input type="radio" name="power" id="power-light" value="light"><span>The standard one<small>Quicker and lighter on your plan.</small></span></label>
+        <label class="tick"><input type="radio" name="power" id="power-best" value="best" checked><span>The strongest one for everything<small>The most thorough and the slowest. It uses your Claude plan several times faster than the standard one.</small></span></label>
+        <label class="tick"><input type="radio" name="power" id="power-mixed" value="mixed"><span>The strongest for the judgement, the standard one for the pages<small>About half as heavy on your plan. The three judgements, the audit and the answer stay with the strongest.</small></span></label>
+        <label class="tick"><input type="radio" name="power" id="power-light" value="light"><span>The standard one for everything<small>Quicker, and the lightest on your plan.</small></span></label>
       </fieldset>
-      <div class="field"><span class="label">Web</span><label class="tick"><input type="checkbox" id="web" checked><span>Let Claude look up public facts on the web<small>Only the words of your question go into the search, never the background or a private name. What it finds shows what the chart can mean; it is never counted as testimony. Your choice here is remembered.</small></span></label></div>
+      <div class="field"><span class="label">Web</span><label class="tick"><input type="checkbox" id="web" checked><span>Let Claude look up public facts on the web<small>Only the words of your question go into the search, never the background. What it finds shows what the chart can mean; it is never counted as testimony. Your choice here is remembered.</small></span></label></div>
       <div class="field"><label for="zonemode">Clock used at that time</label><select id="zonemode"><option value="zone">The place’s own time zone</option><option value="offset">A fixed offset from UTC</option><option value="lmt">Local mean time, for old charts</option><option value="apparent">Sundial time, for old charts</option></select><input id="offset" aria-label="Offset from UTC in hours" placeholder="-5 or +5:30" hidden><label class="tick" id="oldstyle" hidden><input type="checkbox" id="julian"><span>The date is in the old Julian calendar</span></label></div>
     </div>
   </section></div>
@@ -86,6 +87,7 @@
 
 <div id="view-chart" hidden></div>
 <div id="view-charts" hidden></div>
+<div id="view-memory" hidden></div>
 <div id="view-books" hidden></div>
 <div id="view-method" hidden></div>
 </main>

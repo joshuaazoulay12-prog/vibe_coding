@@ -28,6 +28,7 @@ h1:focus,h2:focus{outline:none}
 .mast .name{font:400 30px/1 var(--title);text-decoration:none;padding-block:8px}
 .mast nav{display:flex;gap:2px;margin-inline:-10px}
 .mast nav a{display:flex;align-items:center;min-height:44px;padding-inline:10px;text-decoration:none;font-weight:500}
+@media(max-width:480px){.mast nav{margin-inline:-7px;gap:0}.mast nav a{padding-inline:7px}}
 .mast nav a[aria-current]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.38em}
 .loading{height:4px;background:color-mix(in srgb,var(--on) 25%,transparent)}.loading i{display:block;height:100%;width:0;background:var(--on);transition:width .2s}
 

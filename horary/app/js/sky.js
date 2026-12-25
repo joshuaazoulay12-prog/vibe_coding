@@ -20,12 +20,18 @@ function solve(f, a, b) {
   return (a + b) / 2;
 }
 
+// Positions once calculated are kept for the charts that follow. A chart is cast several times a little earlier and later to see
+// whether its answer holds, and the searches below all look at the same whole steps of time, so most of their work is shared.
+const kept = new WeakMap(), ROOM = 40000;
+const storeOf = (eph) => { let s = kept.get(eph); if (!s || s.size > ROOM) { s = { size: 0, bodies: new Map() }; kept.set(eph, s); } return s; };
+/** The next whole step of time after t (dir 1) or before it (dir -1). */
+const nextStep = (t, step, dir) => { const k = t / step, n = (dir > 0 ? Math.floor(k + 1e-9) + 1 : Math.ceil(k - 1e-9) - 1) * step; return n; };
+
 export function createSky(eph, jd0) {
-  const cache = new Map();
+  const store = storeOf(eph);
   const at = (body, jd) => {
-    const key = `${body}@${jd}`;
-    let v = cache.get(key);
-    if (!v) { v = eph.body(jd, BODY[body]); cache.set(key, v); }
+    let mine = store.bodies.get(body); if (!mine) store.bodies.set(body, mine = new Map());
+    let v = mine.get(jd); if (!v) { v = eph.body(jd, BODY[body]); mine.set(jd, v); store.size++; }
     return v;
   };
   const lon = (body, jd) => at(body, jd).lon;
@@ -33,9 +39,9 @@ export function createSky(eph, jd0) {
 
   /** Next (dir 1) or previous (dir -1) time the body crosses a sign boundary. */
   function signChange(body, dir) {
-    const sign = Math.floor(lon(body, jd0) / 30), step = STEP[body] * dir;
-    for (let t = jd0; Math.abs(t - jd0) < HORIZON_DAYS; t += step) {
-      const next = t + step;
+    const sign = Math.floor(lon(body, jd0) / 30);
+    for (let t = jd0, next; Math.abs(t - jd0) < HORIZON_DAYS; t = next) {
+      next = nextStep(t, STEP[body], dir);
       if (Math.floor(lon(body, next) / 30) !== sign) {
         const inside = (x) => (Math.floor(lon(body, x) / 30) === sign ? -1 : 1);
         let a = t, b = next;
@@ -48,10 +54,10 @@ export function createSky(eph, jd0) {
 
   function station(body, dir) {
     if (body === 'Sun' || body === 'Moon') return null;
-    const step = STEP[body] * dir;
-    for (let t = jd0; Math.abs(t - jd0) < HORIZON_DAYS; t += step) {
-      if ((speed(body, t) < 0) !== (speed(body, t + step) < 0)) {
-        const when = solve((x) => speed(body, x), Math.min(t, t + step), Math.max(t, t + step));
+    for (let t = jd0, next; Math.abs(t - jd0) < HORIZON_DAYS; t = next) {
+      next = nextStep(t, STEP[body], dir);
+      if ((speed(body, t) < 0) !== (speed(body, next) < 0)) {
+        const when = solve((x) => speed(body, x), Math.min(t, next), Math.max(t, next));
         return { jd: when, turns: speed(body, when + 0.5) < 0 ? 'retrograde' : 'direct', lon: lon(body, when) };
       }
     }
@@ -68,7 +74,7 @@ export function createSky(eph, jd0) {
     const search = (value, targets) => {
       let t = from, v = value(from);
       while (t < to) {
-        const next = Math.min(t + step, to), w = value(next);
+        const next = Math.min(nextStep(t, step, 1), to), w = value(next);
         for (const [angle, name] of targets) {
           const d0 = norm180(v - angle), d1 = norm180(w - angle);
           if (Math.abs(d0) < 60 && Math.abs(d1) < 60 && (d0 <= 0) !== (d1 <= 0)) {

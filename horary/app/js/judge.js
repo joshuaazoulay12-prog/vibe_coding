@@ -805,10 +805,10 @@ export function cautions(chart, topic, { A, Q, H, uses }) {
   return out;
 }
 
-/** Runs every astrologer's lens over one moment. Only lenses backed by an attached book are counted. */
-export function judge(eph, moment, topicId, ctx = {}) {
+/** Runs every astrologer's lens over one moment. Only lenses backed by an attached book are counted; `countedOnly` leaves the others out. */
+export function judge(eph, moment, topicId, ctx = {}, { countedOnly = false } = {}) {
   const topic = topicById(topicId), sky = createSky(eph, moment.jd), books = ctx.books ?? [];
-  const lenses = SCHOOLS.map((school) => {
+  const lenses = SCHOOLS.filter((s) => !countedOnly || s.status === 'book' || books.includes(s.id)).map((school) => {
     const chart = castChart(eph, moment, school.options, sky);
     const counted = school.status === 'book' || books.includes(school.id);
     return { school, counted, chart, ...judgeChart(chart, topic, { ...ctx, uses: school.uses }) };

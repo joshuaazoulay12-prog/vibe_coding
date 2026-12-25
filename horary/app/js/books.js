@@ -1,12 +1,11 @@
 // Adding a book: text is taken from the file page by page. Pages that are only pictures of text
 // are read by Claude, a few at a time. Then the book is cut into parts and saved with the others.
 import { splitPages, tidy } from './library.js';
-import { STOPS } from './reader.js';
+import { STOPS, stopped } from './asking.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/legacy/build/';
 const SCANNED = 40; // fewer letters than this on a page means it is a picture, or blank
 
-const stopped = () => Object.assign(new Error('Stopped'), { code: 'cancelled' });
 export async function openPdf(data, base = PDFJS) {
   const lib = await import(`${base}pdf.min.mjs`); lib.GlobalWorkerOptions.workerSrc = `${base}pdf.worker.min.mjs`;
   try { return await lib.getDocument({ data, isEvalSupported: false }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'This PDF is locked with a password. Save an unlocked copy and add that.' : `This PDF could not be opened (${e?.message ?? 'unknown reason'}).`); }
@@ -60,7 +59,7 @@ export const idFor = (title) => title.normalize('NFKD').toLowerCase().replace(/[
 
 /** Saves the parts first and the title page last, so a half-saved book never shows up. */
 export async function saveBook(store, { title, author, lens, pages, firstPrinted }, onProgress) {
-  const shift = Number.isInteger(firstPrinted) ? firstPrinted : null, kept = pages.filter((p) => p.t).map((p) => ({ n: p.n, ...(shift !== null && p.n - shift + 1 > 0 ? { p: p.n - shift + 1 } : {}), t: p.t }));
+  const shift = Number.isInteger(firstPrinted) ? firstPrinted : null, kept = pages.filter((p) => p.t).map((p) => { const printed = shift === null ? p.p : p.n - shift + 1 > 0 ? p.n - shift + 1 : undefined; return { n: p.n, ...(printed ? { p: printed } : {}), t: p.t }; });
   if (!kept.length) throw new Error('No text was found in this file.');
   const taken = new Set((await store.list('books')).map((b) => b.id)); let id = idFor(title); for (let k = 2; taken.has(id); k++) id = `${idFor(title)}-${k}`;
   const parts = splitPages(kept);

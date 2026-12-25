@@ -1,13 +1,15 @@
 // The Ask screen: the question, the moment, the place, and the sky as it stands.
 import { $, h, show } from './dom.js';
 import { mountFigure } from './figure.js';
-import { formatCoordinate, formatOffset, formatWhen, instantToJd, isSharp, jdToMs, offsetAt, parseCoordinates, partOfDay, toJulianDay, wallClock, whenAsked } from './time.js';
+import { formatCoordinate, formatOffset, formatWhen, instantToJd, isSharp, jdToMs, offsetAt, parseCoordinates, partOfDay, toJulianDay, wallClock } from './time.js';
 import { SUBJECTS, topicById } from './topics.js';
 import { guessHouse, guessPerson, guessSexes, guessSides, guessTopic } from './guess.js';
 import { asksHouse, asksSides, houseList, kindOptions, personOptions, sideOptions, verdictLine } from './pieces.js';
 import { FIXED_WORDS, formatPosition } from './chart.js';
 import { daysUntil, deadlineIn, deadlineOf, takesDeadline, withDeadline } from './deadline.js';
-import { parseReply, imagePrompt, placePrompt } from './reader.js';
+import { parseReply } from './asking.js';
+import { imagePrompt, placePrompt } from './talk.js';
+import { requestsFor } from './reader.js';
 
 const FIELDS = ['question', 'topic', 'subject', 'date', 'hour', 'minute', 'second', 'place', 'coords', 'me', 'them', 'sides', 'house', 'background', 'limit', 'zonemode', 'offset'], CHOICES = ['when', 'half', 'where', 'depth', 'power'], CHECKS = ['web', 'julian'];
 const TZ = 'https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js';
@@ -197,7 +199,7 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
       const kept = mending?.same ? mending.record : null, ask = !kept && depth !== 'rules' && limits.claude && !(own.topic && own.subject); if (ask) { checking = new AbortController(); $('skip').hidden = false; $('askstatus').textContent = 'Claude is checking what kind of question this is. The chart keeps the moment you pressed the button.'; }
       const found = kept ? { topic: kept.topic, kind: kept.kind, ctx: withDeadline(kept.ctx, deadlineOf(kept), kept.ctx.limitBy ?? 'you', m.jd, m.offset) } : await d.decide({ question, background, pick, ask, signal: checking?.signal, asked: askedDay(), jd: m.jd, offset: m.offset }); if (!found) { $('topic').options[0].textContent = 'Choose the kind'; $('topic').value = ''; fitTopic(); throw Object.assign(new Error('The app cannot tell what kind of question this is. Choose the kind, then cast the chart.'), { field: 'topic' }); }
       $('skip').hidden = true; $('askstatus').textContent = ''; await new Promise((r) => setTimeout(r, 30)); const { ctx } = found;
-      const { record, saving } = await d.cast({ question, background, topic: found.topic, ctx, kind: found.kind, moment: { jd: m.jd, ms: m.ms, lat: m.lat, lon: m.lon }, sharp: m.sharp, ...(mending ? { replaces: mending.record.id } : {}), clock: m.clock, whenText: m.whenText, offset: m.offset, place: at.label, depth, web, images: pictures.map(({ blob, name }) => ({ blob, name })) });
+      const { record, saving } = await d.cast({ question, background, topic: found.topic, ctx, kind: found.kind, moment: { jd: m.jd, ms: m.ms, lat: m.lat, lon: m.lon }, sharp: m.sharp, ...(mending ? { replaces: mending.record.id } : {}), clock: m.clock, whenText: m.whenText, offset: m.offset, place: at.label, depth, power, web, images: pictures.map(({ blob, name }) => ({ blob, name })) });
       saving.then((trouble) => { if (trouble) { say(`This chart was not saved. ${explain(trouble)}`); return; } const lost = d.find(record.id)?.picturesLost; if (lost) say('The pictures are used for this reading but could not be saved with the chart.'); });
       again = ''; stopFixing(); d.prefer({ place: at, depth, power, web, ...(own.me && ctx.subject === 1 ? { me: $('me').value } : {}) }); go(`chart-${record.id}`); if (depth !== 'rules' && platform.hosted) d.read(record.id, { mode: depth, web, power });
       reset();
@@ -206,9 +208,9 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
   $('skip').addEventListener('click', () => checking?.abort());
   function reset() { for (const id of ['question', 'background', 'limit']) $(id).value = ''; for (const k of Object.keys(own)) own[k] = false; was = ''; longest = 0; $('topic').options[0].textContent = 'Type your question first'; $('topic').value = ''; $('when-now').checked = true; $('settime').hidden = true; $('date').value = ''; $('second').value = ''; $('web').checked = ready?.state.prefs.web ?? true; $('zonemode').value = 'zone'; $('offset').hidden = $('oldstyle').hidden = true; for (const x of pictures) URL.revokeObjectURL(x.url); pictures = []; shots(); $('shotnote').textContent = ''; fitTopic(); }
 
-  function usual(prefs) { if (prefs?.depth && !visibleChoice) $(`depth-${prefs.depth}`)?.click(); if (!visibleChoice) { if (prefs?.power) $(`power-${prefs.power}`).checked = true; if (typeof prefs?.web === 'boolean') $('web').checked = prefs.web; } keptPlaces(); if (prefs?.place && !spot && !$('place').value && !$('coords').value) { spot = prefs.place; if (prefs.exact && prefs.place.how !== undefined) { $('where-exact').checked = true; $('townbox').hidden = true; $('coords').hidden = false; $('coords').value = prefs.exact; } else $('place').value = spot.label; describeSpot(); tick(); drawSky(); } fitPerson(); }
-  let visibleChoice = false; for (const id of ['depth-full', 'depth-quick', 'depth-rules', 'power-best', 'power-light', 'web']) $(id).addEventListener('input', () => { visibleChoice = true; });
-  function weigh(books) { if (!books.length) return; const n = books.reduce((s, b) => s + b.parts, 0), pages = books.reduce((s, b) => s + b.pageCount, 0); $('fullnote').textContent = `${pages.toLocaleString('en-US')} pages in ${n} requests, then the judgement. It uses a lot of your Claude plan and takes several minutes.`; }
+  function usual(prefs) { if (prefs?.depth && !visibleChoice) $(`depth-${prefs.depth}`)?.click(); if (!visibleChoice) { if (prefs?.power && $(`power-${prefs.power}`)) $(`power-${prefs.power}`).checked = true; if (typeof prefs?.web === 'boolean') $('web').checked = prefs.web; } keptPlaces(); if (prefs?.place && !spot && !$('place').value && !$('coords').value) { spot = prefs.place; if (prefs.exact && prefs.place.how !== undefined) { $('where-exact').checked = true; $('townbox').hidden = true; $('coords').hidden = false; $('coords').value = prefs.exact; } else $('place').value = spot.label; describeSpot(); tick(); drawSky(); } fitPerson(); }
+  let visibleChoice = false; for (const id of ['depth-full', 'depth-quick', 'depth-rules', 'power-best', 'power-mixed', 'power-light', 'web']) $(id).addEventListener('input', () => { visibleChoice = true; });
+  function weigh(books) { if (!books.length) return; const n = requestsFor(books), pages = books.reduce((s, b) => s + b.pageCount, 0); $('fullnote').textContent = `${pages.toLocaleString('en-US')} pages in about ${n.pages} requests, then about ${n.rest} more for the judgement and the answer. It can take twenty minutes or more and uses a lot of your Claude plan. The page has to stay open; what is done is kept.`; }
   desk.then((d) => { ready = d; d.on((what) => { if (what === 'prefs') usual(d.state.prefs); if (what === 'books') weigh(d.state.books); }); usual(d.state.prefs); weigh(d.state.books); tick(); drawSky(); }, () => {});
   // Until a place is chosen, show the sky over the largest town in the device's time zone.
   places().then((all) => { if (spot) return; const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; guessed = all.largestIn(zone) ?? all.search('London, United Kingdom')[0]; tick(); drawSky(); }, () => {});

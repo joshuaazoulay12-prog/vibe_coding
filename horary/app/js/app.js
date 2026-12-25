@@ -10,6 +10,7 @@ import { createPlaces } from './places.js';
 import { mountAsk } from './ask.js';
 import { mountChart } from './result.js';
 import { mountFolder } from './folder.js';
+import { mountMemory } from './remember.js';
 import { mountShelf } from './shelf.js';
 import { mountMethod } from './method.js';
 
@@ -45,7 +46,7 @@ const context = {
 };
 context.desk.then(() => { bar.hidden = true; }, (e) => { bar.hidden = true; say(`The ephemeris did not load: ${explain(e)} Reload the page to try again.`); });
 
-const views = { ask: mountAsk(context), chart: mountChart(context), charts: mountFolder(context), books: mountShelf(context), method: mountMethod(context) };
+const views = { ask: mountAsk(context), chart: mountChart(context), charts: mountFolder(context), memory: mountMemory(context), books: mountShelf(context), method: mountMethod(context) };
 let current = null;
 async function route() {
   const name = decodeURIComponent(location.hash.slice(1)), id = name.startsWith('chart-') ? name.slice(6) : null, key = id ? 'chart' : name in views && name !== 'chart' ? name : 'ask';

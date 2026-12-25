@@ -58,6 +58,21 @@ function distance(a, b, max) { // edit distance, giving up beyond max
 }
 
 /**
+ * Do these words open the page? Letters only, a few slips allowed, and a running head may have been skipped. `least` letters are
+ * needed, or the whole page when it is shorter.
+ */
+export function opensWith(page, words, least = 8) {
+  const said = squash(String(words ?? '')).slice(0, 60), text = squash(String(page?.t ?? '').slice(0, 700)); if (!text) return true; if (said.length < Math.min(least, text.length)) return said.length >= 5 && least <= 8 && text.startsWith(said);
+  if (text.slice(0, 160 + said.length).includes(said)) return true; const slack = Math.max(1, Math.floor(said.length * 0.15)); return said.length >= 12 && distance(said, text.slice(0, said.length), slack) <= slack;
+}
+
+/** The same for the words a page ends with. */
+export function closesWith(page, words, least = 8) {
+  const said = squash(String(words ?? '')).slice(-60), text = squash(String(page?.t ?? '').slice(-700)); if (!text) return true; if (said.length < Math.min(least, text.length)) return said.length >= 5 && text.endsWith(said);
+  if (text.slice(-(160 + said.length)).includes(said)) return true; const slack = Math.max(1, Math.floor(said.length * 0.15)); return said.length >= 12 && distance(said, text.slice(-said.length), slack) <= slack;
+}
+
+/**
  * Finds a quote and returns the book's own words, or null when the book does not say it.
  * Small slips (a scan error silently corrected) are allowed, but the text shown is always the page's.
  * `page` is the number Claude was shown: the printed one, or { file: n } for a page without one.
