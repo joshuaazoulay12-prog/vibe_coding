@@ -3,7 +3,7 @@
 import { $, h, prose, show } from './dom.js';
 import { count, fold, table, twoStep } from './pieces.js';
 import { SCHOOLS, schoolById } from './schools.js';
-import { citeLabel } from './library.js';
+import { citeLabel, findWords } from './library.js';
 import { requestsFor } from './reader.js';
 import { ACCEPT, lensOptions, mountAdding, moving } from './adding.js';
 import { lensSettings, SETTINGS } from './study.js';
@@ -44,7 +44,7 @@ export function mountShelf({ desk, platform, say, explain }) {
   }
   /** A card is made anew only when something in it changed, so that an open part stays open and a button stays under the finger. */
   function card(b, c) {
-    const r = run(b), sign = JSON.stringify([b.title, b.author, b.lens, b.study?.at, r?.stage, r?.error?.code, halves.get(b.id), limits.claude]); if (sign !== c.sign) { c.sign = sign; c.move = null; show(c.node, h('div', { class: 'stackit' }, h('div', null, h('h3', null, b.title), h('p', null, `${b.author}. ${count(b.pageCount, b.pageStyle === 'text' ? 'section' : 'page')} with text${b.pdfPages > b.pageCount ? ` of ${num(b.pdfPages)}` : ''}, ${num(b.characters)} letters.${b.lens && !b.builtIn ? ` Read as the method of ${schoolById(b.lens)?.name}.` : ''}`), b.about ? h('p', { class: 'hint' }, b.about) : null, b.left ? h('p', { class: 'hint' }, `Not in the text: ${without(b.left)}.${b.empty?.length && b.empty.length <= 12 ? ` Pages left out: ${b.empty.join(', ')}.` : ''}`) : null), b.builtIn ? null : study(b, c)),
+    const r = run(b), sign = JSON.stringify([b.title, b.author, b.lens, b.study?.at, r?.stage, r?.error?.code, halves.get(b.id), limits.claude]); if (sign !== c.sign) { c.sign = sign; c.move = null; show(c.node, h('div', { class: 'stackit' }, h('div', null, h('h3', null, b.title), h('p', null, `${b.author}. ${b.pdfPages > b.pageCount ? `${num(b.pageCount)} of ` : ''}${count(b.pdfPages > b.pageCount ? b.pdfPages : b.pageCount, b.pageStyle === 'text' ? 'section' : 'page')} with text, ${num(b.characters)} letters.${b.lens && !b.builtIn ? ` Read as the method of ${schoolById(b.lens)?.name}.` : ''}`), b.about ? h('p', { class: 'hint' }, b.about) : null, b.left ? h('p', { class: 'hint' }, `Not in the text: ${without(b.left)}.${b.empty?.length && b.empty.length <= 12 ? ` Pages left out: ${b.empty.join(', ')}.` : ''}`) : null), b.builtIn ? null : study(b, c)),
       h('div', { class: 'stackit' }, b.builtIn ? null : change(b), twoStep('Remove', `Take \u201C${b.title}\u201D off the shelf?${b.builtIn ? '' : ' What its study found goes with it.'} ${b.free ? 'You can put it back at any time.' : 'You would have to add the file again.'}`, 'Remove it', async () => { try { await d.removeBook(b); say('The book is off the shelf.'); } catch (e) { say(explain(e)); } }))); }
     if (r?.busy && c.move) { const [part, text] = STEP[r.stage]?.(r) ?? [0, '']; c.move.to(part, r.waiting ? `${text} Claude is busy just now. This waits a little and goes on by itself.` : text); }
   }
@@ -92,9 +92,9 @@ export function mountShelf({ desk, platform, say, explain }) {
   async function search() {
     const words = $('look').value.trim(), box = $('found'); if (words.length < 3) return; show(box, h('p', null, 'Searching\u2026'));
     try {
-      // A word that was parted at the end of a line is found whole.
-      const lib = await d.loadLibrary(), plain = (t) => t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").toLowerCase(), want = plain(words).replace(/\s+/g, ' '), hits = []; let total = 0;
-      for (const { book, parts } of lib) for (const p of parts.flat()) { const t = p.t.normalize('NFKC').replace(/(\p{L})[-\u00AD]\n\s*(?=\p{Ll})/gu, '$1').replace(/\s+/g, ' '), at = plain(t).indexOf(want); if (at < 0) continue; total++; if (hits.length < 60) hits.push({ book, p, before: t.slice(Math.max(0, at - 130), at), mid: t.slice(at, at + want.length), after: t.slice(at + want.length, at + want.length + 170) }); }
+      const lib = await d.loadLibrary(), line = (t) => t.replace(/\u00AD\s*/g, '-').replace(/\s+/g, ' '), hits = []; let total = 0;
+      // Words that begin so come first; only when there are none, also words that hold these letters somewhere.
+      for (const inside of [false, true]) if (!total) for (const { book, parts } of lib) for (const p of parts.flat()) { const at = findWords(p.t, words, inside); if (!at) continue; total++; if (hits.length < 60) hits.push({ book, p, before: line(p.t.slice(Math.max(0, at[0] - 130), at[0])), mid: line(p.t.slice(...at)), after: line(p.t.slice(at[1], at[1] + 170)) }); }
       show(box, h('h3', null, total ? `\u201C${words}\u201D is on ${count(total, 'page')}` : `\u201C${words}\u201D is not in the books`), total ? h('ul', { class: 'points' }, hits.map((x) => h('li', null, h('strong', null, `${citeLabel(x.book, x.p)}. `), `\u2026${x.before}`, h('mark', null, x.mid), `${x.after}\u2026`, h('button', { type: 'button', class: 'plain', on: { click: (e) => e.currentTarget.replaceWith(h('div', { class: 'page' }, h('p', { class: 'hint' }, `Page ${x.p.n} of the file`), x.p.t)) } }, 'Show the whole page')))) : h('p', { class: 'prose' }, 'Try fewer words. The older books spell differently: Lilly writes \u201Cradicall\u201D, \u201Csicke\u201D and \u201Conely\u201D.'), total > hits.length ? h('p', { class: 'hint' }, `The first ${hits.length} are shown.`) : null);
     } catch (e) { show(box, h('p', { class: 'problem' }, `The books could not be opened. ${explain(e)}`)); }
   }

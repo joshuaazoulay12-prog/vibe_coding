@@ -9,6 +9,7 @@ import { createSky, norm180 } from '../app/js/sky.js';
 import { factSheet } from '../app/js/facts.js';
 import { article, judge, judgeChart } from '../app/js/judge.js';
 import { WHICH, lillyRules } from '../app/js/lilly.js';
+import { cites } from '../app/js/lilly-terms.js';
 import { interference } from '../app/js/paths.js';
 import { SCHOOLS, schoolById } from '../app/js/schools.js';
 import { RULER, SIGNS } from '../app/js/tables.js';
@@ -156,4 +157,9 @@ test('one fact has one row, and the rows still add up to the score', () => {
 test('a bare yes or no is used only where it cannot mislead, and one of anything is singular', () => {
   const job = topicById('job_keep'); assert.deepEqual(sideWords(job, { subject: 1 }), { yes: 'yes', no: 'no', worded: false }); assert.deepEqual(sideWords(job, { subject: 1, asked: 'reverse' }), { yes: '\u201CYou keep it\u201D', no: '\u201CYou leave or lose it\u201D', worded: true });
   assert.equal(inUnits(8.7, ['weeks', 'weeks']), 'about 9 weeks'); assert.equal(inUnits(0.9, ['days', 'weeks']), 'about 1 day or week'); assert.equal(inUnits(0.2, ['days']), 'less than 1 day');
+});
+
+test('a line names each book once, with its pages in order', () => {
+  assert.deepEqual(cites(['CA 95, 100', 'Warnock 16', 'CA 61', 'CA 124 to 126, 125', 'CA 100']), ['CA 61, 95, 100, 124 to 126', 'Warnock 16']); assert.deepEqual(cites(['Houlding xxiv, 133', 'calculated', 'Anthony Louis online', 'Bonatti 9']), ['Houlding xxiv, 133', 'calculated', 'Anthony Louis online', 'Bonatti 9']); assert.deepEqual(cites(['CA 50 to 56', 'CA 50 to 56', 'CA 52 to 53']), ['CA 50 to 56']);
+  for (const m of MOMENTS.slice(0, 3)) for (const { id } of TOPICS.slice(0, 5)) for (const t of judge(eph, m, id).testimonies) { const books = t.refs.map((r) => /^([A-Z]\w*) \d/.exec(r)?.[1]).filter(Boolean); assert.equal(new Set(books).size, books.length, t.refs.join('; ')); }
 });

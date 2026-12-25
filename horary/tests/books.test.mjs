@@ -11,7 +11,7 @@ import { decode, pageTexts, wordPages } from '../app/js/markup.js';
 import { cutText, kindOf, openBook, readText } from '../app/js/formats.js';
 import { broken, byRuns, drawnOn, partsOfPage, withNumbers } from '../app/js/pdfs.js';
 import { createDrafts, createLibrary, removeBook, sameText, saveBook, saveFree, settleNumbers } from '../app/js/books.js';
-import { citeLabel, pageName } from '../app/js/library.js';
+import { citeLabel, findWords, joinWords, pageName } from '../app/js/library.js';
 import { pageBatches, readPictures, readScans, scanPrompt, splitPictures, splitScan } from '../app/js/scans.js';
 import { createAsker } from '../app/js/asking.js';
 import { openMemoryStore } from '../app/js/store.js';
@@ -119,6 +119,19 @@ test('a book is saved with its numbers, its empty pages by name, and a short nam
   const store = openMemoryStore(), some = [{ n: 1, t: 'cover' }, { n: 2, s: 'ii', t: 'preface' }, { n: 3, p: 1, t: 'one', c: 'Hours' }, { n: 4, p: 2, t: '' }], a = await saveBook(store, { title: 'Horary Hours', author: 'Dr. Ada Farrow', lens: '', pages: some, style: 'pdf', kind: 'pdf' }), [part] = await store.list('parts'); assert.deepEqual(part.pages, [some[0], some[1], some[2]]); assert.deepEqual([a.short, a.pageCount, a.pdfPages, a.empty, a.lens, a.kind], ['Farrow', 3, 4, ['2'], null, 'pdf']);
   const b = await saveBook(store, { title: 'Horary Astrology: Seasons', author: 'Farrow, Ada', pages: some, firstPrinted: 2 }), c = await saveBook(store, { title: 'Seasons', author: 'Ada Farrow and Ben Oakley', pages: some }); assert.equal(b.short, 'Farrow Seasons'); assert.notEqual(c.short, b.short); const parts = await store.list('parts'), its = parts.find((p) => p.book === b.id).pages; assert.deepEqual(its.map((p) => p.p), [undefined, 1, 2]); assert.equal(new Set([a.id, b.id, c.id]).size, 3);
   await store.set('parts', `${a.id}~study`, { book: a.id, docs: [`${a.id}~study-p01`] }); for (const x of ['-p01', '-1-pages1']) await store.set('parts', `${a.id}~study${x}`, { book: a.id }); await store.set('cases', a.id, { cases: [] }); await removeBook(store, { ...a, study: { docs: [`${a.id}~study-1-pages1`], charts: { kept: 1 } } }); assert.ok(!(await store.list('books')).some((x) => x.id === a.id)); assert.ok(!(await store.list('parts')).some((x) => x.book === a.id)); assert.equal((await store.list('cases')).length, 0); await assert.rejects(saveBook(store, { title: 'x', author: 'y', pages: [{ n: 1, t: '' }] }), /No text/);
+});
+
+test('words parted at the end of a line are whole again in the saved book, and no letter is lost', async () => {
+  const pages = [{ n: 1, t: 'The gardener kept a lantern in the orch-\nard, by the well-\nhead, and wrote of the harvest. An evening-\nstar rose; the market\u00AD day was near.' }, { n: 2, t: 'An orchard needs care. The evening is long, and a star is small. A well has a head of stone. On market day the priority-\nity slipped, and Anne\u00AD Marie saw a lan\u00ADtern.' }, { n: 3, t: 'co-operate, and once more co-\noperate. A prior claim. The con-\ntents were under-\nstood.' }], out = joinWords(pages).map((p) => p.t).join('\n');
+  for (const w of ['the orchard, by the well-head,', 'evening-star rose', 'market-day', 'priorityity', 'Anne-Marie', 'a lantern.', 'more co-operate.', 'The contents were understood.']) assert.ok(out.includes(w), w); assert.equal(letters(out).replace(/-/g, ''), letters(pages.map((p) => p.t).join('')).replace(/[-\u00AD]/g, ''));
+  const plain = [{ n: 1, t: 'No word is parted here - none.' }]; assert.equal(joinWords(plain), plain);
+  const store = openMemoryStore(), made = await saveBook(store, { title: 'Of Gardens', author: 'A. Nobody', pages }); assert.match((await store.get('parts', `${made.id}-01`)).pages[0].t, /in the orchard, by/);
+});
+
+test('words are found across line ends, hyphens, accents and capitals, at the start of a word first', () => {
+  const t = 'La Fen\u00EAtre: Mars will not still\nthe water-\nmill. Co\u00AD significators meet, void\nof course.', at = (w, inside) => { const f = findWords(t, w, inside); return f && t.slice(...f); };
+  assert.equal(at('fenetre'), 'Fen\u00EAtre'); assert.equal(at('MARS will'), 'Mars will'); assert.equal(at('still the'), 'still\nthe'); assert.equal(at('watermill'), 'water-\nmill'); assert.equal(at('water mill'), 'water-\nmill'); assert.equal(at('co-significators'), 'Co\u00AD significators'); assert.equal(at('Void of course'), 'void\nof course');
+  assert.equal(at('ill'), null); assert.equal(at('ill', true), 'ill'); assert.equal(at('saturn'), null); assert.equal(at('...'), null); assert.equal(at('(void'), 'void'); const wide = findWords('\uFB01rst \uFB01gure of the sky', 'figure'); assert.deepEqual(wide, [5, 10]);
 });
 
 test('Bonatti\u2019s Considerations come with the app: all 146, page by page, and can go off the shelf and back on', async () => {

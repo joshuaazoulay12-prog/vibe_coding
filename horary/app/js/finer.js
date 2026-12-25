@@ -11,6 +11,7 @@ import { LANDS_PAGE, degreeAt, landsOf, membersOf, placesIn } from './lists.js';
 import { lastLunation, lunations } from './lunations.js';
 import { hemmed, moonHarm, nearNode, planetHarm, sight } from './bonatti.js';
 import { moonToFortune, neighbours } from './paths.js';
+import { cites } from './lilly-terms.js';
 import { portrait, thief, whoTook } from './people.js';
 import { formatWhen } from './time.js';
 import { article } from './judge.js';
@@ -54,7 +55,7 @@ export function finerPoints(eph, result, info = {}) {
   const when = (jd) => formatWhen(jd, info.zone), soon = (d) => { const n = Math.round(Math.abs(d)); return n < 1 ? 'within a day' : d < 0 ? `${n} day${n === 1 ? '' : 's'} before` : `in ${n} day${n === 1 ? '' : 's'}`; }, turn = (h, n) => ((h + n - 2) % 12) + 1, count = (a, b) => ((a - b + 12) % 12) + 1;
   const person = S.about === 'you' || !S.about ? 'the person asking' : S.about, role = (p) => { const r = [p === A ? `ruler of the ${ord(QH)}` : null, p === B && B !== A ? `ruler of the ${ord(MH)}` : null].filter(Boolean); return r.length ? `${p} (${r.join(', ')})` : p; };
   const main = [...new Set([A, B, 'Moon'])], above = (p) => p.house >= 7, strong = (p) => p.own.some((k) => MAJOR.includes(k)) || (p.own.length > 1 && !p.debility.length), broken = (p) => p.debility.length > 0 || p.combust || p.retrograde, aspects = c.aspects.filter((x) => x.inSign && CLASSICAL.includes(x.a) && CLASSICAL.includes(x.b));
-  const group = (id, name, fill) => { const rows = []; fill((text, ...refs) => rows.push({ text: cap(article(text)), refs })); if (rows.length) groups.push({ id, name, rows }); };
+  const group = (id, name, fill) => { const rows = []; fill((text, ...refs) => rows.push({ text: cap(article(text)), refs: cites(refs) })); if (rows.length) groups.push({ id, name, rows }); };
   const fortune = c.lot('Fortune');
 
   group('degrees', 'What the degrees are called', (row) => {

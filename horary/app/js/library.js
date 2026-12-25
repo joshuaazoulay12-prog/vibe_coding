@@ -5,6 +5,34 @@ const bytes = (s) => new TextEncoder().encode(s).length;
 
 export const tidy = (t) => t.replace(/\u0000/g, '').replace(/[ \t\u00A0]+/g, ' ').replace(/ *\r?\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
 
+const PARTED = /(\p{L}+)(?:- *\n|\u00AD\s+) *(\p{Ll}\p{L}*)/gu;
+const OPENING = /^(?:un|re|in|im|en|em|ex|de|dis|mis|pre|pro|con|com|cor|sub|super|over|under|inter|trans|out|up|fore|non)$/, ENDING = /^(?:[ts]?ions?|ity|ities|ings?|ments?|ness|[ai]ble|[ai]bly|ally|[ae]nce|[ae]ncy|tures?|ies|ers?|est|ous|ives?|ical|ism|ists?)$/;
+/**
+ * Puts words together again that were parted at the end of a line. The book itself tells which hyphens belong: where it has the word
+ * whole elsewhere the hyphen goes, and where the halves are words of their own the hyphen stays. No letter is changed.
+ */
+export function joinWords(pages) {
+  if (!pages.some((p) => /\p{L}- *\n|\u00AD/u.test(p.t ?? ''))) return pages;
+  const known = new Set(), linked = new Set(), open = pages.map((p) => (p.t ?? '').replace(/\u00AD(?=\p{L})/gu, ''));
+  for (const x of open) { const t = x.replace(PARTED, ' ').toLowerCase(); for (const w of t.match(/\p{L}+/gu) ?? []) known.add(w); for (const w of t.match(/\p{L}+-\p{L}+/gu) ?? []) linked.add(w); }
+  const apart = (a, b) => linked.has(`${a}-${b}`) || (known.has(b) && b.length > 2 && !ENDING.test(b) && !OPENING.test(a) && (known.has(a) || a.length > 3));
+  const join = (all, a, b) => `${a}${!known.has((a + b).toLowerCase()) && apart(a.toLowerCase(), b.toLowerCase()) ? '-' : ''}${b}`;
+  return pages.map((p, i) => (p.t ? { ...p, t: open[i].replace(PARTED, join).replace(/\u00AD\s*/g, '-') } : p));
+}
+
+const plain = (t) => t.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+/**
+ * Where words stand on a page: [from, to] in its text, or null. Accents, capitals, line ends and what stands between two words make
+ * no difference, and a word that is parted on the page is found whole. The first word has to begin there, unless `inside` is set.
+ */
+export function findWords(t, words, inside = false) {
+  const said = plain(String(words ?? '')).match(/[\p{L}\p{N}]+/gu); if (!said) return null;
+  const low = plain(t), m = new RegExp(`(${inside ? '' : '^|[^\\p{L}\\p{N}]'})(${said.map((w) => [...w].join('(?:[-\\u00AD]\\s*)?')).join('[^\\p{L}\\p{N}]{1,6}')})`, 'u').exec(low); if (!m) return null;
+  const from = m.index + m[1].length, to = from + m[2].length; if (low.length === t.length) return [from, to];
+  // Some letters became two or none: count along until the same place is reached.
+  const at = (k) => { let i = 0, n = 0; while (i < t.length && n < k) n += plain(t[i++]).length; return i; }; return [at(from), at(to)];
+}
+
 /** pages: [{ n, p?, t }] in order. Returns parts that each fit in one request. */
 export function splitPages(pages) {
   const parts = []; let part = [], chars = 0, size = 0;

@@ -10,6 +10,12 @@ export const HARD = ['square', 'opposition'], SOFT = ['sextile', 'trine'];
 /** What each house stands for, in plain words. */
 export const OF_HOUSE = [null, 'your own doing', 'money', 'siblings, neighbours or a journey', 'a parent, or a house or land', 'children, pleasure or play', 'illness, staff or a parent\u2019s kin', 'an opponent, a rival or a lawsuit', 'death, or the other side\u2019s money', 'in-laws, belief, study or a long journey', 'a parent, a boss or an official', 'friends', 'hidden dealing or slander'];
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
+/** One mention for each book, its pages in order: "CA 125", "Frawley 63" and "CA 61, 124 to 126" become "CA 61, 124 to 126" and "Frawley 63". */
+export function cites(refs) {
+  const books = new Map(); for (const r of new Set(refs)) { const m = /^([A-Z][A-Za-z]*) (\d+(?: to \d+)?(?:, \d+(?: to \d+)?)*)$/.exec(r), [book, pages] = m ? [m[1], m[2].split(', ')] : [r, []]; books.set(book, [...(books.get(book) ?? []), ...pages]); }
+  const ends = (p) => { const [a, b = a] = p.split(' to ').map(Number); return [a, b]; }, inside = (p, q) => { const [a, b] = ends(p), [c, d] = ends(q); return a >= c && b <= d; };
+  return [...books].map(([book, all]) => { const pages = [...new Set(all)]; return [book, pages.filter((p) => !pages.some((q) => q !== p && inside(p, q))).sort((p, q) => ends(p)[0] - ends(q)[0]).join(', ')].filter(Boolean).join(' '); });
+}
 
 export function terms(k) {
   const { chart, P, h, lord, self, say, n, heading, burnt, list } = k;

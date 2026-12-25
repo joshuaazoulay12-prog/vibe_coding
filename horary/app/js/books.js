@@ -1,6 +1,6 @@
 // The books on the shelf: saving a new one, taking one off, loading them all, noticing one that is there already, and keeping what
 // Claude has read of a scan that is not finished yet.
-import { indexPages, pageName, splitPages } from './library.js';
+import { indexPages, joinWords, pageName, splitPages } from './library.js';
 import { byRuns } from './pdfs.js';
 
 export const idFor = (title) => title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'book';
@@ -12,7 +12,7 @@ const two = (n) => String(n).padStart(2, '0'), surname = (author, title) => auth
  * numbered 1 in the book; it overrules the numbers found on the pages. Pages without any text are named in the book's record.
  */
 export async function saveBook(store, { title, author, lens, pages, style = 'pdf', firstPrinted, kind = '', note = '', left = null }, onProgress) {
-  const shift = Number.isInteger(firstPrinted) ? firstPrinted : null, named = pages.map((p) => { const printed = shift === null ? p.p : p.n - shift + 1 > 0 ? p.n - shift + 1 : undefined; return { n: p.n, ...(printed ? { p: printed } : p.s && shift === null ? { s: p.s } : {}), t: p.t, ...(p.c ? { c: p.c } : {}) }; }), kept = named.filter((p) => p.t);
+  const shift = Number.isInteger(firstPrinted) ? firstPrinted : null, named = joinWords(pages).map((p) => { const printed = shift === null ? p.p : p.n - shift + 1 > 0 ? p.n - shift + 1 : undefined; return { n: p.n, ...(printed ? { p: printed } : p.s && shift === null ? { s: p.s } : {}), t: p.t, ...(p.c ? { c: p.c } : {}) }; }), kept = named.filter((p) => p.t);
   if (!kept.length) throw new Error('No text was found in this file.');
   const books = await store.list('books'), taken = new Set(books.map((b) => b.id)), names = new Set(books.map((b) => b.short)), short = surname(author, title); let id = idFor(title); for (let k = 2; taken.has(id); k++) id = `${idFor(title)}-${k}`;
   // Two books by one author must not share the short name that citations use.

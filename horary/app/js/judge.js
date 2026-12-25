@@ -9,6 +9,7 @@ import { SCHOOLS } from './schools.js';
 import { SIDES, topicById, turned } from './topics.js';
 import * as X from './paths.js';
 import { lillyRules } from './lilly.js';
+import { cites } from './lilly-terms.js';
 import { WELL, bonattiRules } from './bonatti.js';
 import { struck } from './lunations.js';
 import { takesDeadline } from './deadline.js';
@@ -840,7 +841,7 @@ export function judge(eph, moment, topicId, ctx = {}, { countedOnly = false } = 
     const share = t.points / counted.length, key = [t.id.replace(/\.(?:received|blocked)/g, ''), t.text.split(': ')[0].replace(/\.$/, ''), Math.sign(t.points)].join('|'), m = merged.get(key) ?? { points: 0, schools: [], refs: [], wordings: new Map() };
     const w = m.wordings.get(t.text) ?? { t, points: 0 }; w.points += share; m.wordings.set(t.text, w); m.points += share; if (!m.schools.includes(l.school.id)) m.schools.push(l.school.id); m.refs.push(...t.refs.filter((r) => !m.refs.includes(r))); merged.set(key, m);
   }
-  const joined = [...merged.values()].map(({ wordings, ...m }) => ({ ...[...wordings.values()].reduce((a, b) => (Math.abs(b.points) > Math.abs(a.points) ? b : a)).t, ...m }));
+  const joined = [...merged.values()].map(({ wordings, ...m }) => ({ ...[...wordings.values()].reduce((a, b) => (Math.abs(b.points) > Math.abs(a.points) ? b : a)).t, ...m, refs: cites(m.refs) }));
   const cautionMap = new Map(); for (const l of counted) for (const c of l.cautions) { const m = cautionMap.get(c.id) ?? { ...c, schools: [] }; m.schools.push(l.school.id); cautionMap.set(c.id, m); }
   // The fact sheet, the figure and the tables follow one lens. One with the modern rulers is never that one: the books' tables have no place for them.
   const lead = counted.filter((l) => l.chart.opts.rulers !== 'modern').reduce((a, b) => (Math.sign(b.score) === Math.sign(score) && (Math.sign(a.score) !== Math.sign(score) || Math.abs(b.score) > Math.abs(a.score)) ? b : a));

@@ -610,7 +610,7 @@ leave 1 Will I ever leave this town?
 leave 5 Will my son move out this year?
 move 1 Should I relocate to Spain?
 move 1 Is it better for me to stay here or go?
-leave 1 Will I still be living in Spain on March 1st?
+leave 1 Will I still be living in Spain on May 2nd?
 leave 1 Will I still be in Spain on June 3rd?
 leave 1 Will I still be here next year?
 leave 1 Will I be living in Spain by June?
@@ -626,7 +626,7 @@ leave 5 Is my daughter moving to London?
 leave 6 Will my tenant move out?
 estate 1 Will my father leave the house to me?
 reunite 1 Will my ex move back in with me?
-job_get 1 Will I be working at Acme by March 31st?
+job_get 1 Will I be working at Acme by the end of May?
 job_get 1 Will I be working at Acme within the next 6 weeks?
 job_keep 1 Will I still be working at Acme in June?
 job_keep 1 Will I still work here next year?
