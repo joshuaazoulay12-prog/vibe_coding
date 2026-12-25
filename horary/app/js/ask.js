@@ -25,18 +25,22 @@ export async function preparePicture(file) {
 
 export function mountAsk({ platform, desk, places, say, explain, go, castChart, hourColour }) {
   let limits = { claude: false, images: 0, webSearch: false }; platform.limits().then((l) => { limits = l; });
-  let spot = null, guessed = null, touched = false, named = false, pictures = [], figure = null, busy = false, visible = false, ready = null, sky = null, looking = 0;
+  let spot = null, guessed = null, touched = false, named = false, typed = 0, pictures = [], figure = null, busy = false, visible = false, ready = null, sky = null, looking = 0;
 
   for (const group of new Set(TOPICS.map((t) => t.group))) $('topic').append(h('optgroup', { label: group }, TOPICS.filter((t) => t.group === group).map((t) => h('option', { value: t.id }, t.label))));
   $('topic').prepend(h('option', { value: '' }, 'Type your question first')); $('topic').value = '';
   for (const x of SUBJECTS) $('subject').append(h('option', { value: x.house }, x.label));
   for (const x of SIDES) $('sides').append(h('option', { value: x.id }, x.label));
-  for (let n = 1; n <= 12; n++) $('house').append(h('option', { value: n, selected: n === 7 }, `${ordinal(n)}: ${HOUSE_MEANING[n]}`));
+  const twelve = HOUSE_MEANING.map((x, n) => ({ house: n, label: `${ordinal(n)}: ${x}` })).filter((x) => x.house); let offered = null;
+  /** The houses to choose from: all twelve, or the few that fit this kind of question. */
+  function offerHouses(t) { const list = t?.houses ?? twelve; $('houselabel').textContent = t?.housesLabel ?? 'House of the matter'; if (list === offered) return; const old = Number($('house').value); offered = list; show($('house'), list.map((x) => h('option', { value: x.house }, x.label))); $('house').value = String(list.some((x) => x.house === old) ? old : list === twelve ? 7 : list[0].house); }
 
   // ---- Kind of question ----
-  function fitTopic() { const t = topicById($('topic').value); for (const box of $('more').querySelectorAll('[data-for]')) { const w = box.dataset.for; box.hidden = !(w === 'lover' ? t?.lover : w === 'contest' ? t?.mode === 'contest' && !t.court : t?.choose); } }
-  $('question').addEventListener('input', () => { if (!touched) { const text = $('question').value; $('topic').value = text.trim().length > 5 ? guessTopic(text) : ''; fitTopic(); } if (!named) $('subject').value = String(guessSubject($('question').value, $('topic').value)); drawSky(); });
-  $('subject').addEventListener('change', () => { named = true; });
+  function fitTopic() { const t = topicById($('topic').value); for (const box of $('more').querySelectorAll('[data-for]')) { const w = box.dataset.for; box.hidden = !(w === 'lover' ? t?.lover : w === 'contest' ? t?.mode === 'contest' && !t.court && !t.siege : t?.choose || t?.houses); } offerHouses(t); $('subject').options[0].textContent = t?.selfLabel ?? SUBJECTS[0].label; fitPerson(); }
+  function fitPerson() { $('melabel').textContent = $('subject').value === '1' ? 'You are' : 'The one you ask for is'; }
+  // Wiping the question starts a new one: a kind or a person chosen by hand for the old one no longer holds.
+  $('question').addEventListener('input', () => { const long = $('question').value.trim().length; if (long < 4 && typed > 8) touched = named = false; typed = long; if (!touched) { const text = $('question').value; $('topic').value = text.trim().length > 5 ? guessTopic(text) : ''; fitTopic(); } if (!named) { $('subject').value = String(guessSubject($('question').value, $('topic').value)); fitPerson(); } drawSky(); });
+  $('subject').addEventListener('change', () => { named = true; fitPerson(); });
   $('topic').addEventListener('change', () => { touched = $('topic').value !== ''; if (!named) $('subject').value = String(guessSubject($('question').value, $('topic').value)); fitTopic(); });
 
   // ---- The moment ----
@@ -130,7 +134,7 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
     busy = true; $('cast').disabled = true; $('cast').textContent = 'Casting\u2026';
     try {
       const d = await desk, m = moment(d.eph), limit = $('limit').value ? (Date.parse(`${$('limit').value}T23:59:00Z`) - jdToMs(m.jd)) / 86400000 : null; if (limit !== null && limit <= 0) throw Object.assign(new Error('The deadline is before the question was asked.'), { field: 'limit' });
-      const ctx = { subject: Number($('subject').value), ...(topic.lover ? { me: $('me').value || undefined, them: $('them').value || undefined } : {}), ...(topic.mode === 'contest' && !topic.court ? { sides: $('sides').value } : {}), ...(topic.choose ? { house: Number($('house').value) } : {}), ...(limit ? { limitDays: Math.round(limit * 10) / 10 } : {}), ...($('houses').value ? { houseSystem: $('houses').value } : {}) }, depth = chosen('depth'), web = $('web').checked;
+      const ctx = { subject: Number($('subject').value), ...(topic.lover ? { me: $('me').value || undefined, them: $('them').value || undefined } : {}), ...(topic.mode === 'contest' && !topic.court && !topic.siege ? { sides: $('sides').value } : {}), ...(topic.choose || topic.houses ? { house: Number($('house').value) } : {}), ...(limit ? { limitDays: Math.round(limit * 10) / 10 } : {}), ...($('houses').value ? { houseSystem: $('houses').value } : {}) }, depth = chosen('depth'), web = $('web').checked;
       await new Promise((r) => setTimeout(r, 30));
       const { record, saving } = await d.cast({ question, background: $('background').value.trim(), topic: topic.id, ctx, moment: { jd: m.jd, lat: m.lat, lon: m.lon }, clock: m.clock, whenText: m.whenText, offset: m.offset, place: spot.label, depth, web, images: pictures.map(({ blob, name }) => ({ blob, name })) });
       saving.then((trouble) => { if (trouble) { say(`This chart was not saved. ${explain(trouble)}`); return; } const lost = d.find(record.id)?.picturesLost; if (lost) say('The pictures are used for this reading but could not be saved with the chart.'); });
@@ -151,6 +155,6 @@ export function mountAsk({ platform, desk, places, say, explain, go, castChart, 
   return {
     enter() { visible = true; tick(); if (sky) hourColour(sky.chart); drawSky(); }, leave() { visible = false; },
     state: () => ({ fields: Object.fromEntries(FIELDS.map((id) => [id, $(id).value])), choices: Object.fromEntries(CHOICES.map((n) => [n, chosen(n)])), checks: Object.fromEntries(CHECKS.map((id) => [id, $(id).checked])), touched, named, spot }),
-    restore(s) { if (!s?.fields?.question && !s?.fields?.background) return; for (const [id, v] of Object.entries(s.fields)) if ($(id)) $(id).value = v; for (const [n, v] of Object.entries(s.choices ?? {})) { const x = document.querySelector(`input[name="${n}"][value="${v}"]`); if (x) x.checked = true; } for (const [id, v] of Object.entries(s.checks ?? {})) $(id).checked = v; touched = !!s.touched; named = !!s.named; spot = s.spot ?? null; $('settime').hidden = chosen('when') !== 'set'; $('townbox').hidden = exact(); $('coords').hidden = !exact(); $('offset').hidden = $('zonemode').value !== 'offset'; $('oldstyle').hidden = $('zonemode').value === 'zone'; fitTopic(); describeSpot(); },
+    restore(s) { if (!s?.fields?.question && !s?.fields?.background) return; $('topic').value = s.fields.topic ?? ''; fitTopic(); for (const [id, v] of Object.entries(s.fields)) if ($(id)) $(id).value = v; for (const [n, v] of Object.entries(s.choices ?? {})) { const x = document.querySelector(`input[name="${n}"][value="${v}"]`); if (x) x.checked = true; } for (const [id, v] of Object.entries(s.checks ?? {})) $(id).checked = v; touched = !!s.touched; named = !!s.named; spot = s.spot ?? null; $('settime').hidden = chosen('when') !== 'set'; $('townbox').hidden = exact(); $('coords').hidden = !exact(); $('offset').hidden = $('zonemode').value !== 'offset'; $('oldstyle').hidden = $('zonemode').value === 'zone'; fitTopic(); describeSpot(); },
   };
 }

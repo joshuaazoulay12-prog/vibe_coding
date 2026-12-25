@@ -5,6 +5,7 @@ import { h } from './dom.js';
 import { glyph, glyphName } from './glyphs.js';
 import { formatPosition } from './chart.js';
 import { topicById } from './topics.js';
+import { answerWords } from './voice.js';
 
 export const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 export const signed = (v, digits = 1) => `${Math.abs(v) < 0.5 * 10 ** -digits ? '' : v < 0 ? '\u2212' : '+'}${Math.abs(v).toFixed(digits)}`;
@@ -27,7 +28,7 @@ export function scale(answer, value) {
   return h('div', { class: 'scale', role: 'img', 'aria-label': side ? `Confidence ${value} of 100, toward ${side}` : 'No clear answer' }, h('span', { class: 'end' }, 'No'), h('div', { class: 'rule' }, side ? h('i', { class: side, style: { '--w': `${at}%` } }) : null, h('b', { style: { left: `${side === 'no' ? 50 - at : 50 + at}%` } }, side ? String(value) : '?')), h('span', { class: 'end' }, 'Yes'));
 }
 
-export function verdictLine(record) { const t = topicById(record.topic); return record.answer === 'yes' ? t.yes : record.answer === 'no' ? t.no : 'The chart gives no clear answer'; }
+export function verdictLine(record) { const t = answerWords(topicById(record.topic), record.ctx); return record.answer === 'yes' ? t.yes : record.answer === 'no' ? t.no : 'The chart gives no clear answer'; }
 export const outcomeWord = { right: 'The answer was right', partly: 'Partly right', wrong: 'The answer was wrong', open: 'It had given no clear answer' };
 
 /** A button that asks once more, in place, before it does something that cannot be undone. */

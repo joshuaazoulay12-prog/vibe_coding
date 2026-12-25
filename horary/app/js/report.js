@@ -12,6 +12,7 @@ export function asText({ record: r, result, describe }, reading, happened) {
     head('For'); for (const x of v.for) line(`- ${x.text}${cites(x.notes)}`); head('Against'); for (const x of v.against) line(`- ${x.text}${cites(x.notes)}`); if (v.overrule) { line(); line(`Where the reading weighs things differently from the rules: ${v.overrule}`); }
     head('Passages quoted'); for (const n of reading.notes) line(`${n.cite}: \u201C${n.quote}\u201D`); if (v.web) { head('Looked up on the web'); line(v.web); for (const s of v.sources) line(`${s.title}: ${s.url}`); } }
   head(`Reasons from the rules (total ${signed(r.score)}; above zero speaks for yes)`); for (const t of r.testimonies) line(`${signed(t.points)}  ${t.text} [${t.refs.join('; ')}]`);
+  if (result.extra.notes.length) { head('Also in this chart (not counted in the answer)'); for (const x of result.extra.notes) line(`${x.label}: ${x.text} [${x.refs.join('; ')}]`); }
   if (describe) { head(describe.title); for (const x of describe.rows) line(`${x.label}: ${x.text} [${x.refs.join('; ')}]`); }
   head('How the confidence was reached'); for (const f of r.factors) line(`${f.label}: ${f.value === null ? 'not used' : f.value.toFixed(2)}. ${f.text}`);
   head('Astrologers\u2019 methods'); for (const l of r.lenses) { const s = SCHOOLS.find((x) => x.id === l.id); line(`${s.name}: ${signed(l.score)}${l.counted ? '' : ' (not counted: no book for this astrologer)'}`); }

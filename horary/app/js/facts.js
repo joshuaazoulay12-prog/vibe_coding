@@ -8,6 +8,9 @@ import { CLASSICAL, HOUSE_MEANING, OUTER, SIGNS } from './tables.js';
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 const sg = (v, d = 1) => `${v >= 0 ? '+' : '-'}${Math.abs(v).toFixed(d)}`;
 
+/** "weeks or months", or one word when both readings agree. */
+const either = (units) => [...new Set(units)].join(' or ');
+
 export function factSheet(result, info, { testimonies = true } = {}) {
   const c = result.lead.chart, P = c.planets, L = [], line = (s = '') => L.push(s), when = (jd) => formatWhen(jd, info.zone);
   const S = result.significators;
@@ -47,7 +50,7 @@ export function factSheet(result, info, { testimonies = true } = {}) {
   line(); line('FIXED STARS');
   line(c.stars.length ? c.stars.map((s) => `${s.point} with ${s.label} (${s.orb.toFixed(1)} degrees; nature ${s.nature})`).join('; ') : 'none in orb');
   line(); line('CAUTIONS BEFORE JUDGEMENT'); line(result.cautions.length ? result.cautions.map((x) => `${x.text} [${x.refs.join('; ')}]`).join('\n') : 'none');
-  line(); line('TIME: spans of degrees that could be read as time'); for (const t of result.timings) line(`${t.text}: ${t.amount.toFixed(1)} units, ${t.lilly.join(' or ')} by Lilly's scale, ${t.houlding.join(' or ')} by Houlding's${t.exact ? `; it is exact in the sky ${when(t.exact)}` : ''}`);
-  if (testimonies) { line(); line(`WHAT THE APP'S RULES FOUND (total ${sg(result.score)}; positive favours yes)`); for (const t of result.testimonies) line(`${sg(t.points)} ${t.text} [${t.refs.join('; ')}]`); }
+  line(); line('TIME: spans of degrees that could be read as time'); for (const t of result.timings) line(`${t.text}: ${t.amount.toFixed(1)} units, ${either(t.lilly)} by Lilly's scale, ${either(t.houlding)} by Houlding's${t.exact ? `; it is exact in the sky ${when(t.exact)}` : ''}`);
+  if (testimonies) { line(); line(`WHAT THE APP'S RULES FOUND (total ${sg(result.score)}; positive favours yes)`); for (const t of result.testimonies) line(`${sg(t.points)} ${t.text} [${t.refs.join('; ')}]`); if (result.extra.notes.length) { line(); line('REMARKS FROM THE RULES (they do not vote)'); for (const x of result.extra.notes) line(`${x.label}: ${x.text} [${x.refs.join('; ')}]`); } }
   return L.join('\n');
 }

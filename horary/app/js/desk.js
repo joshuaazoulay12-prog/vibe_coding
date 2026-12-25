@@ -1,11 +1,11 @@
 // The work behind the screens: casting and judging, saving, the reading of the books, outcomes and
 // what they teach. It knows nothing about the page, so it can be tested on its own.
-import { judge } from './judge.js';
+import { article, judge } from './judge.js';
 import { confidence, steadiness } from './confidence.js';
 import { factSheet } from './facts.js';
 import { bodyParts, whereLost } from './describe.js';
-import { formatWhen } from './time.js';
 import { topicById } from './topics.js';
+import { aboutSelf, aboutThem, answerWords, nameOf } from './voice.js';
 import { actualSign, calibration, reliability, review, similar, trackRecord, weigher } from './learn.js';
 import { createLibrary, removeBook, saveBook } from './books.js';
 import { fitReading, newId } from './store.js';
@@ -43,7 +43,7 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     return { result, fields: {
       answer: c.answer, confidence: c.value, complete: c.complete, factors: c.factors, score: Math.round(result.score * 100) / 100, ruleAnswer: result.answer, agreement: result.agreement, weights: weights(result, ctx.weight), testimonies: result.testimonies.map(slim), cautions: result.cautions.map(({ id, cost, text, refs }) => ({ id, cost, text, refs })),
       lenses: result.lenses.map((l) => ({ id: l.school.id, score: Math.round(l.score * 100) / 100, counted: l.counted })), timings: result.timings.slice(0, 10).map(({ sky, ...t }) => t), lead: result.timing ? { planet: result.timing.planet, exact: result.timing.exact ?? null, amount: result.timing.amount, lilly: result.timing.lilly, houlding: result.timing.houlding, days: result.timing.days } : null,
-      hour: L.chart.hour?.ruler ?? null, rising: L.chart.houses[1].sign, extra: { price: result.extra?.price ?? null, leavesSign: result.extra?.leavesSign ?? null, theft: result.extra?.theft ?? null, course: result.extra?.course ?? null, secret: result.extra?.secret ?? null, note: result.extra?.note ?? null, settle: result.extra?.settle ?? null },
+      hour: L.chart.hour?.ruler ?? null, rising: L.chart.houses[1].sign,
     } };
   }
 
@@ -66,11 +66,12 @@ export function createDesk({ platform, eph, store, rest = () => new Promise((r) 
     const record = find(id); if (!record) return null;
     const result = judge(eph, record.moment, record.topic, { ...record.ctx, books: record.lenses?.filter((l) => l.counted).map((l) => l.id) ?? [], weight: (t) => record.weights?.[t] ?? 1 }), chart = result.lead.chart, S = result.significators, topic = result.topic;
     const describe = topic.mode === 'lost' ? { title: 'Where to look', rows: whereLost(chart, S.quesitedHouse, S.quesited).out } : ['health', 'survive'].includes(topic.mode) ? { title: 'Parts of the body shown', rows: bodyParts(chart, S.querentHouse, topic.mode === 'health' ? S.quesitedHouse : ((S.querentHouse + 4) % 12) + 1) } : null;
+    if (describe) describe.rows = describe.rows.map((x) => ({ ...x, text: article(aboutSelf(topic, record.ctx) ? x.text : aboutThem(x.text, nameOf(topic, record.ctx))) }));
     return { record, result, chart, describe };
   }
   const facts = (record, result) => factSheet(result, { question: record.question, background: record.background, whenText: record.whenText, placeText: record.place, lat: record.moment.lat, lon: record.moment.lon, zone: record.clock });
 
-  const happenedWords = (r) => (r.actual === 'partly' ? 'partly, or mixed' : r.actual === 'yes' ? topicById(r.topic).yes : topicById(r.topic).no);
+  const happenedWords = (r) => { const words = answerWords(topicById(r.topic), r.ctx); return r.actual === 'partly' ? 'partly, or mixed' : r.actual === 'yes' ? words.yes : words.no; };
   /** Earlier charts and worked examples that resemble this one. */
   function alike(record) {
     const own = similar(settledOnly(state.charts, record.id), record.topic, record.testimonies ?? [], 4), cases = similar(state.cases, record.topic, record.testimonies ?? [], 4).filter((x) => x.overlap > 0.12);

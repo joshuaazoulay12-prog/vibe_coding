@@ -50,7 +50,7 @@ function squareFigure(chart, size, { title, note, lots, pick, roles }) {
   const lines = s('g', { class: 'lines' }); for (const [a, b] of [[[0, 0], [Q, Q]], [[1, 0], [T, Q]], [[1, 1], [T, T]], [[0, 1], [Q, T]], [[H, 0], [Q, Q]], [[H, 0], [T, Q]], [[1, H], [T, Q]], [[1, H], [T, T]], [[H, 1], [T, T]], [[H, 1], [Q, T]], [[0, H], [Q, T]], [[0, H], [Q, Q]]]) lines.append(line(a, b)); svg.append(lines);
   for (let n = 1; n <= 12; n++) {
     const cell = CELLS[n], here = list.filter((b) => b.house === n).sort((a, b) => gap(a.lon, chart.cusps[n]) - gap(b.lon, chart.cusps[n]));
-    const [d, m] = degMin(chart.cusps[n]), sign = SIGNS[Math.floor(norm(chart.cusps[n]) / 30)], items = [{ cusp: true }, ...here], angular = n % 3 === 1;
+    const [d, m] = degMin(chart.cusps[n]), sign = SIGNS[Math.floor(norm(chart.cusps[n]) / 30)], angular = n % 3 === 1;
     // Try the full text first, then without minutes, then glyphs only, until it fits its triangle.
     for (const mode of [0, 1, 2]) {
       const f = small ? 13 : size < 560 ? 15 : 18, l = f * (mode ? 1.28 : 1.36), g = f * 1.15, w = [f * 4.3, f * 2.9, f * 2.9][mode], perRow = mode === 2 ? 2 : 1, n2 = 1 + Math.ceil(here.length / perRow), rows = rowsIn(cell, size, n2, w, l);

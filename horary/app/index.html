@@ -55,10 +55,10 @@
   <div class="paper wrap"><section>
     <h2>Add more, if it matters</h2>
     <div class="fields" id="more">
-      <div class="field" data-for="lover" hidden><label for="me">You are</label><select id="me"><option value="">Rather not say</option><option value="man">A man</option><option value="woman">A woman</option></select></div>
+      <div class="field" data-for="lover" hidden><label for="me" id="melabel">You are</label><select id="me"><option value="">Rather not say</option><option value="man">A man</option><option value="woman">A woman</option></select></div>
       <div class="field" data-for="lover" hidden><label for="them">The other person is</label><select id="them"><option value="">Rather not say</option><option value="man">A man</option><option value="woman">A woman</option></select><p class="hint">The Sun and Venus stand for the man and the woman when they differ.</p></div>
       <div class="field" data-for="contest" hidden><label for="sides">Who is against whom</label><select id="sides"></select></div>
-      <div class="field" data-for="other" hidden><label for="house">House of the matter</label><select id="house"></select></div>
+      <div class="field" data-for="other" hidden><label for="house" id="houselabel">House of the matter</label><select id="house"></select></div>
       <div class="field"><label for="background">What is going on</label><textarea id="background" rows="4" maxlength="2000" placeholder="Anything an astrologer would ask you before judging"></textarea><p class="hint">Saved with the chart and shown to Claude when it reads the books.</p></div>
       <div class="field"><label for="limit">It only counts if it happens by</label><input type="date" id="limit"><p class="hint">Leave empty if there is no deadline.</p></div>
       <div class="field"><label for="pictures">Pictures</label><div class="drop" id="drop"><input type="file" id="pictures" accept="image/*" multiple><p class="hint">A chart from another program, a letter, a photo of the room: Claude looks at them when it judges.</p><ul class="shots" id="shots"></ul><p class="hint" id="shotnote" role="status"></p></div></div>

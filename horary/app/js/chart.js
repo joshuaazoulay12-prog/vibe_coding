@@ -320,7 +320,7 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
       make('Nemesis', 'Nemesis', sect(asc + hermeticFortune - L('Saturn'), asc + L('Saturn') - hermeticFortune), f('Asc + Fortune \u2212 Saturn', 'Asc + Saturn \u2212 Fortune'), 'hermetic'),
       make('Marriage', 'Marriage', asc + asc + 180 - L('Venus'), 'Asc + Desc \u2212 Venus', 'Frawley 62'),
       make('Career', 'Career (vocation)', mc + L('Moon') - sunLon, 'MC + Moon \u2212 Sun', 'customary', 'This formula is customary horary practice. None of the four attached books prints it.'),
-      make('Children', 'Children', asc + L('Jupiter') - L('Mars'), 'Asc + Jupiter \u2212 Mars, day and night', 'CA, chapter on the 5th house'),
+      make('Children', 'Children', asc + L('Jupiter') - L('Mars'), 'Asc + Jupiter \u2212 Mars, day and night', 'CA 232'),
     ];
     if (!isDay) list.splice(1, 0, make('FortuneSect', 'Fortune (hermetic, night)', solar, 'Asc + Sun \u2212 Moon by night', 'hermetic', 'Lilly mentions this night reversal and rejects it (CA 144).'));
     return list;
@@ -349,6 +349,6 @@ export function castChart(eph, { jd, lat, lon, alt = 0 }, options = {}, shared =
     jd, lat, lon, alt, opts, isDay, sky, cusps, asc: h.asc, mc: h.mc, armc: h.armc, vertex: h.vertex, housesOk: h.ok,
     ascSpeed: h.ascSpeed, planets, nodes, houses, aspects, receptions, reception, mutual, lots, stars, moon,
     lot: (id) => lots.find((l) => l.id === id), hour: planetaryHour(eph, jd, lat, lon), signAspect,
-    triplicityAt: (l) => dignitiesAt(l, isDay, opts).triplicityAll, triplicityName: (s) => ELEMENT[elementOf(s)], mode: modeOf,
+    triplicityAt: (l) => dignitiesAt(l, isDay, opts).triplicityAll, termAt: (l) => dignitiesAt(l, isDay, opts).term, triplicityName: (s) => ELEMENT[elementOf(s)], mode: modeOf,
   };
 }

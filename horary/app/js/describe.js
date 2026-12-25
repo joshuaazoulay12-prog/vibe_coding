@@ -9,6 +9,8 @@ const LONG = { N: 'north', S: 'south', E: 'east', W: 'west' };
 const words = (c) => (c.length === 1 ? LONG[c] : c.length === 2 ? `${LONG[c[0]]}-${LONG[c[1]]}` : `${LONG[c[0]]} to ${LONG[c[1]]}-${LONG[c[2]]}`);
 // Degrees clockwise from north: movable signs hold the quarter itself, the others lean from it.
 const SIGN_BEARING = [90, 168.75, 258.75, 0, 78.75, 191.25, 270, 11.25, 101.25, 180, 281.25, 348.75];
+/** The same compass in words, by sign. */
+export const WAY = SIGN_BEARING.map((b) => words(COMPASS[Math.round(b / 22.5) % 16]));
 export const HOUSE_BEARING = [null, 'east', 'east to north-east', 'north to north-east', 'north', 'north to north-west', 'west to north-west', 'west', 'west to south-west', 'south to south-west', 'south', 'south to south-east', 'east to south-east'];
 const QUARTER = ['east', 'south', 'west', 'north']; // by element: fire, earth, air, water
 

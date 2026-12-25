@@ -6,13 +6,14 @@ import { account, chartTables } from './heavens.js';
 import { count, lean, outcomeWord, scale, signed, table, twoStep, verdictLine } from './pieces.js';
 import { SCHOOLS, schoolById } from './schools.js';
 import { SUBJECTS, topicById } from './topics.js';
+import { answerWords } from './voice.js';
 import { bandWord } from './confidence.js';
 import { formatWhen } from './time.js';
 import { asText } from './report.js';
 
 import { preparePicture } from './ask.js';
 
-const BOXES = ['reading', 'more', 'reasons', 'when', 'where', 'sure', 'methods', 'sky', 'outcome', 'alike', 'log', 'end'];
+const BOXES = ['reading', 'more', 'reasons', 'remarks', 'when', 'where', 'sure', 'methods', 'sky', 'outcome', 'alike', 'log', 'end'];
 const longDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
 export function mountChart({ desk, platform, say, explain, go, hourColour }) {
@@ -27,7 +28,7 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
       h('p', { class: 'lede' }, `Confidence ${r.confidence} of 100: ${bandWord(r.confidence)} testimony, ${r.complete ? 'from the rules and the books together' : 'from the rules alone'}.${r.lead?.lilly ? ` Time shown: about ${r.lead.amount.toFixed(0)} ${[...new Set(r.lead.lilly)].join(' or ')}.` : ''}`),
       r.actual ? h('p', null, h('strong', null, `${outcomeWord[r.outcome]}.`), ` What happened: ${d.happenedWords(r)}.`) : null, box.status,
       h('div', { class: 'buttons' }, h('button', { type: 'button', on: { click: () => { box.outcome.scrollIntoView({ block: 'start' }); box.outcome.querySelector('input,button')?.focus({ preventScroll: true }); } } }, r.actual ? 'See what was recorded' : 'Record what happened'), h('button', { type: 'button', on: { click: saveText } }, 'Save as text')),
-      h('p', { class: 'hint' }, `Asked ${r.whenText}, ${r.place}. Judged as \u201C${t.label}\u201D${r.ctx.subject > 1 && about ? `, about ${about.label[0].toLowerCase()}${about.label.slice(1)}` : ''}.`), r.background ? h('p', { class: 'hint' }, r.background) : null);
+      h('p', { class: 'hint' }, `Asked ${r.whenText}, ${r.place}. Judged as \u201C${t.label}\u201D${r.ctx.subject > 1 && about ? `, about ${about.label[0].toLowerCase()}${about.label.slice(1)}` : r.ctx.house && t.houses ? `, ${t.houses.find((x) => x.house === r.ctx.house)?.label.toLowerCase() ?? ''}` : ''}.`), r.background ? h('p', { class: 'hint' }, r.background) : null);
   }
   async function saveText() { try { await platform.save(`horary-${id}.txt`, asText(opened, data, d.happenedWords(rec()))); } catch (e) { say(explain(e)); } }
 
@@ -94,6 +95,10 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
     show(box.reasons, section(one ? `Reasons by the method of ${one.school.name}` : 'Reasons from the rules', h('p', { class: 'prose' }, `Every rule this chart meets, with the page it comes from (CA is Lilly\u2019s Christian Astrology). A filled bar speaks for yes, an outlined bar for no. Together they come to ${signed(total)}. The weights are this app\u2019s own scale${Object.keys(r.weights ?? {}).length ? ', adjusted by how your own charts turned out' : ''}; the books give none.${one && one.school.status !== 'book' ? ` These are the rules of the four attached books with the settings ${one.school.name} is generally known for, because ${one.counted ? 'the rules were written before you added this astrologer\u2019s book' : 'no book by this astrologer is on the shelf'}.` : ''}`)),
       table([['Weight', 'weigh'], ['Reason', 'name'], ['Where from'], ...(one ? [] : [[`Found by, of ${counted}`]])], list.map((t) => [h('span', { class: 'nowrap' }, lean(t.points), ` ${signed(t.points)}`), t.text, from(t.refs), ...(one ? [] : [t.schools.length === counted ? 'All' : t.schools.map((x) => schoolById(x)?.name.split(' ').at(-1)).join(', ')])])));
   }
+  function remarks() {
+    const one = shown(), list = one ? one.extra.notes : opened.result.extra.notes; box.remarks.hidden = !list.length; if (!list.length) return;
+    show(box.remarks, section('Also in this chart', h('p', { class: 'prose' }, 'What the books read from these positions besides yes or no. None of it counts in the answer.')), table([['About', 'name'], ['What it says'], ['Where from']], list.map((x) => [h('strong', null, x.label), x.text, from(x.refs)])));
+  }
   function when() {
     const r = rec(), L = r.lead; box.when.hidden = !r.timings?.length; if (box.when.hidden) return; const units = (a) => (a ? [...new Set(a)].join(' or ') : '');
     show(box.when, section('When'), h('div', { class: 'prose' }, h('p', null, L ? `The main measure is the ${L.amount.toFixed(1)}\u00B0 that ${L.planet === 'Sun' || L.planet === 'Moon' ? `the ${L.planet}` : L.planet ?? 'the faster planet'} has to travel. One degree stands for one unit of time: about ${L.amount.toFixed(0)} ${units(L.lilly)} on Lilly\u2019s scale${units(L.houlding) === units(L.lilly) ? ' and on Houlding\u2019s' : `, or ${units(L.houlding)} on Houlding\u2019s`}.${L.exact ? ` In the sky itself it is exact ${formatWhen(L.exact, r.clock)}.` : ''}` : 'No single measure of time stands out, because nothing clearly brings the matter about. These are the spans the books would look at.')),
@@ -127,7 +132,7 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
     const pick = (value, label) => h('label', null, h('input', { type: 'radio', name: 'actual', value }), h('span', null, label)), day = h('input', { type: 'date', id: 'happened' }), story = h('textarea', { id: 'story', rows: 3, maxlength: 2000 }), wrong = h('p', { class: 'problem', role: 'alert' }), save = h('button', { class: 'go' }, 'Save what happened');
     show(box.outcome, section('What really happened?'), h('p', { class: 'prose' }, 'Record it once you know, whether the app was right or wrong. From then on it counts in the weight of every reason used here and in the confidence of later charts.'),
       h('form', { on: { submit: async (e) => { e.preventDefault(); const value = box.outcome.querySelector('input[name=actual]:checked')?.value; if (!value) { wrong.textContent = 'Choose what turned out to be true.'; return; } save.disabled = true; const trouble = await d.settle(id, { actual: value, happened: day.value, story: story.value.trim() }).catch((err) => err); if (trouble) say(rec().actual ? `Saved. The lesson could not be written: ${explain(trouble)}` : explain(trouble)); save.disabled = false; } } },
-        h('fieldset', { class: 'field' }, h('legend', null, 'What turned out to be true'), h('div', { class: 'choice tall' }, pick('yes', t.yes), pick('no', t.no), pick('partly', 'Partly, or mixed'))), h('div', { class: 'fields' }, h('div', { class: 'field' }, h('label', { for: 'happened' }, 'On what day, if you know'), day), h('div', { class: 'field' }, h('label', { for: 'story' }, 'How it went'), story)), wrong, h('div', { class: 'buttons' }, save)));
+        h('fieldset', { class: 'field' }, h('legend', null, 'What turned out to be true'), h('div', { class: 'choice tall' }, pick('yes', answerWords(t, r.ctx).yes), pick('no', answerWords(t, r.ctx).no), pick('partly', 'Partly, or mixed'))), h('div', { class: 'fields' }, h('div', { class: 'field' }, h('label', { for: 'happened' }, 'On what day, if you know'), day), h('div', { class: 'field' }, h('label', { for: 'story' }, 'How it went'), story)), wrong, h('div', { class: 'buttons' }, save)));
   }
   function alike() {
     const r = rec(), a = d.alike(r); box.alike.hidden = !a.own.length && !a.cases.length; if (box.alike.hidden) return;
@@ -149,7 +154,7 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
   function draw() { if (figure) figure.update(sky(), figureOptions()); else figure = mountFigure(box.figure, sky(), figureOptions()); }
   function controls() {
     const shape = d.state.prefs.shape ?? 'square', pick = (v, label) => h('label', null, h('input', { type: 'radio', name: 'shape', value: v, checked: shape === v, on: { change: () => { d.prefer({ shape: v }); draw(); } } }), h('span', null, label));
-    const method = h('select', { id: 'lens', on: { change: (e) => { lens = e.target.value; draw(); show(box.touched); reasons(); heavens(); } } }, h('option', { value: '' }, 'All methods together'), SCHOOLS.map((s) => h('option', { value: s.id }, s.name))), chosen = new Set(lots ?? lotsFor());
+    const method = h('select', { id: 'lens', on: { change: (e) => { lens = e.target.value; draw(); show(box.touched); reasons(); remarks(); heavens(); } } }, h('option', { value: '' }, 'All methods together'), SCHOOLS.map((s) => h('option', { value: s.id }, s.name))), chosen = new Set(lots ?? lotsFor());
     show(box.controls, h('div', { class: 'choice', role: 'radiogroup', 'aria-label': 'Shape of the figure' }, pick('square', 'Square'), pick('wheel', 'Wheel')), h('div', { class: 'field' }, h('label', { for: 'lens' }, 'Drawn and judged the way of'), method),
       h('details', null, h('summary', null, 'Lots shown in the figure'), h('div', { class: 'ticks' }, opened.chart.lots.map((l) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: chosen.has(l.id), on: { change: (e) => { if (e.target.checked) chosen.add(l.id); else chosen.delete(l.id); lots = [...chosen]; draw(); } } }), h('span', null, l.label))))));
   }
@@ -160,7 +165,7 @@ export function mountChart({ desk, platform, say, explain, go, hourColour }) {
     show(root, h('div', { class: 'band' }, h('div', { class: 'wrap two' }, box.answer, h('div', { class: 'beside' }, box.figure, box.touched, box.controls))), h('div', { class: 'paper wrap' }, BOXES.map((k) => box[k]))); built = id;
     hourColour(opened.chart); draw(); controls(); refresh();
   }
-  function refresh() { opened = d.open(id); answer(); status(); reading(); more(); reasons(); when(); where(); sure(); methods(); heavens(); outcome(); alike(); log(); end(); }
+  function refresh() { opened = d.open(id); answer(); status(); reading(); more(); reasons(); remarks(); when(); where(); sure(); methods(); heavens(); outcome(); alike(); log(); end(); }
   async function fetchReading() { const mine = id, got = await d.reading(id).catch(() => null); if (mine === id) data = got; }
   function missing(title, text) { show(root, h('div', { class: 'band' }, h('div', { class: 'wrap two' }, h('div', { class: 'stackit' }, h('h1', null, title), h('p', { class: 'lede' }, text), h('div', { class: 'buttons' }, h('a', { class: 'button go', href: '#charts' }, 'See your charts')))))); }
 

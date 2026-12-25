@@ -91,6 +91,26 @@ export function translations(chart, a, b) {
   return found;
 }
 
+/** The Moon can still carry a planet's light after passing another, while the first is within reach (CA 182). */
+export function carried(chart, a, b) {
+  if (a === 'Moon' || b === 'Moon') return null;
+  const { last, next } = neighbours(chart, 'Moon'); if (!last || !next || ![a, b].includes(next.with)) return null;
+  const from = next.with === a ? b : a, e = chart.sky.contacts('Moon', from).past.find(isMajor); if (!e || last.with === from || !measure(chart, 'Moon', from, e).inOrb) return null;
+  const to = measure(chart, 'Moon', next.with, next), received = [a, b].filter((h) => chart.reception('Moon', h).by.some((k) => k !== 'face'));
+  return { kind: 'translation', via: 'Moon', a, b, from, past: last.with, to: next.with, aspect: next.aspect, firstAspect: e.aspect, days: next.days, jd: next.jd, received, fast: 'Moon', travel: to.travel, blockers: [] };
+}
+
+/** One of them applies kindly to a third planet that is in strong mutual reception with the other (CA 457). */
+export function bridge(chart, a, b) {
+  const found = [];
+  for (const c of CLASSICAL) for (const [from, to] of [[a, b], [b, a]]) {
+    if (c === a || c === b || !mutualReception(chart, c, to)?.strong) continue;
+    const d = direct(chart, from, c); if (!d || !d.inOrb || d.turns || isHard(d.aspect) || d.blockers.some((x) => x.power >= 0.35)) continue;
+    found.push({ ...d, kind: 'bridge', via: c, from, to });
+  }
+  return found.sort((x, y) => x.days - y.days)[0] ?? null;
+}
+
 /** Both now apply, within orb, to one heavier planet that both receive (CA 126; Frawley 18 omits the reception). */
 export function collections(chart, a, b) {
   const found = [];
